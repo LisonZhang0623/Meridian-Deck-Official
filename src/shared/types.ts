@@ -14,13 +14,14 @@ export interface AuthChallenge {
   type: 'auth-challenge'; sessionId: string; challengeId: string; host: string; label: string
   instruction: string; questions: string[]; echo: boolean[]
 }
-export type SidebarPanel = 'servers' | 'files' | 'gpu' | 'commands' | 'logs' | 'forwards' | 'resources'
+export type SidebarPanel = 'servers' | 'files' | 'gpu' | 'commands' | 'logs' | 'forwards' | 'resources' | 'screen'
 export type StartupAnimationVariant = 'echo' | 'orbit'
 export type StartupAnimation = StartupAnimationVariant | 'random' | 'off'
 export type WindowCloseAction = 'ask' | 'tray' | 'quit'
 export interface Settings {
   sidebarSide: 'left' | 'right'; sidebarCollapsed: boolean; sidebarPanel: SidebarPanel; sidebarWidth: number
   theme: 'light' | 'dark' | 'system'; terminalFontSize: number; editorFontSize: number; uiZoom: number
+  showFileSizes?: boolean
   startupAnimation: StartupAnimation; gpuRefreshSeconds: number; windowCloseAction: WindowCloseAction; checkUpdatesOnStartup?: boolean
 }
 export interface UpdateRelease { version: string; url: string; notes: string }
@@ -38,12 +39,13 @@ export interface RemoteEntry {
 }
 export interface FTPConfig { host: string; port: number; username: string; password: string; tls: boolean }
 export interface Preview {
-  path: string; kind: 'text' | 'image'; content: string; mime?: string; encoding?: string
+  path: string; kind: 'text' | 'image' | 'video'; content: string; mime?: string; encoding?: string
   page?: { offset: number; nextOffset?: number }; version: string; size: number; modified: number
 }
 export interface Transfer {
   id: string; sessionId: string; name: string; direction: 'upload' | 'download'; remotePath: string
-  purpose?: 'drag' | 'directory' | 'sync' | 'nas'
+  purpose?: 'drag' | 'directory' | 'sync' | 'nas' | 'remote'
+  route?: 'direct' | 'relay' | 'mixed'
   dragRoot?: string
   size: number; transferred: number; speed: number; status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'paused'; error?: string
   resumable?: boolean
@@ -68,6 +70,7 @@ export type AppEvent =
   | { type: 'hostkey'; sessionId: string; host: string; fingerprint: string; previous?: string; keyType: string }
   | { type: 'transfer'; transfer: Transfer }
 export type Result<T> = { ok: true; value: T } | { ok: false; error: string; code?: string }
+export interface ScreenSession { id: string; name: string; status: string }
 export interface OSC7Status { shell: string; path?: string; configured: boolean }
 
 export interface Api {
@@ -84,6 +87,7 @@ export interface Api {
   openUpdateRelease?(url: string): Promise<Result<void>>
   bootstrap(): Promise<Result<{ profiles: Profile[]; settings: Settings; traySupported?: boolean }>>
   saveProfile(profile: Profile, credentials: Credentials): Promise<Result<Profile>>
+  moveProfile?(id: string, target: string, after: boolean): Promise<Result<void>>
   deleteProfile(id: string): Promise<Result<void>>
   saveSettings(settings: Settings): Promise<Result<void>>
   selectKey(): Promise<Result<string | null>>
@@ -96,9 +100,14 @@ export interface Api {
   ftpDownload?(path: string): Promise<Result<boolean>>
   connect(sessionId: string, profileId: string, credentials: Credentials, jumpCredentials?: Credentials, expectedIdentity?: string): Promise<Result<void>>
   connectChain?(sessionId: string, profileId: string, credentials: Credentials, hopCredentials: Record<string, Credentials>, expectedIdentity?: string): Promise<Result<void>>
+  connectScreen?(sessionId: string, profileId: string, credentials: Credentials, hopCredentials: Record<string, Credentials>, name: string, expectedIdentity?: string): Promise<Result<void>>
   connectTmux?(sessionId: string, profileId: string, credentials: Credentials, hopCredentials: Record<string, Credentials>, name: string, expectedIdentity?: string): Promise<Result<void>>
   answerChallenge?(sessionId: string, challengeId: string, answers: string[] | null): Promise<Result<void>>
   newTerminal(sessionId: string, sourceSessionId: string, profileId: string, initialPath?: string): Promise<Result<void>>
+  newScreenTerminal?(sessionId: string, sourceSessionId: string, profileId: string, screenId: string): Promise<Result<void>>
+  listScreen?(sessionId: string): Promise<Result<ScreenSession[]>>
+  createScreen?(sessionId: string, name: string): Promise<Result<void>>
+  terminateScreen?(sessionId: string, screenId: string): Promise<Result<void>>
   newTmuxTerminal?(sessionId: string, sourceSessionId: string, profileId: string, name: string): Promise<Result<void>>
   disconnect(sessionId: string): Promise<Result<void>>
   trust(sessionId: string, accept: boolean): Promise<Result<void>>
@@ -130,6 +139,7 @@ export interface Api {
   renameEntry(sessionId: string, path: string, name: string): Promise<Result<void>>
   deleteEntry(sessionId: string, path: string, directory: boolean): Promise<Result<void>>
   upload(sessionId: string, remoteDirectory: string, paths?: string[]): Promise<Result<void>>
+  copyRemote?(source: string, destination: string, paths: string[], directory: string): Promise<Result<void>>
   uploadDropped?(sessionId: string, remoteDirectory: string, tokens: string[]): Promise<Result<boolean>>
   nasSelect?(): Promise<Result<NasDirectory | null>>
   nasList?(path: string, rootId?: string): Promise<Result<NasDirectory | null>>

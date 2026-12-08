@@ -1,6 +1,11 @@
 import { computed, ref } from 'vue'
 import type { RemoteEntry } from '../../shared/types'
 
+export function searchDirectoryEntries(entries: RemoteEntry[], query: string): RemoteEntry[] {
+  const term = query.trim().toLowerCase()
+  return term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries
+}
+
 export function useFileSelection(entries: (directory: string) => RemoteEntry[]) {
   const directory = ref(''), anchor = ref(''), paths = ref(new Set<string>())
   const selected = computed(() => entries(directory.value).filter(entry => paths.value.has(entry.path)))

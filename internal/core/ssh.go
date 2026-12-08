@@ -89,7 +89,7 @@ type managedSession struct {
 	sftp           *sftp.Client
 	pending        *sshVerification
 	challenge      *sshChallenge
-	tmuxName       string
+	mode           terminalMode
 	inputMu        sync.Mutex
 }
 
@@ -129,17 +129,17 @@ func (m *SSHManager) Connect(id string, profile Profile, credentials Credentials
 }
 
 func (m *SSHManager) ConnectChain(id string, profile Profile, credentials Credentials, jumps []Jump) error {
-	return m.connectChain(id, profile, credentials, jumps, "")
+	return m.connectChain(id, profile, credentials, jumps, terminalMode{})
 }
 
 func (m *SSHManager) ConnectTmux(id string, profile Profile, credentials Credentials, jumps []Jump, name string) error {
 	if !validTmuxName(name) {
 		return errors.New("tmux 会话名称须为 1–64 个字母、数字、短横线或下划线")
 	}
-	return m.connectChain(id, profile, credentials, jumps, name)
+	return m.connectChain(id, profile, credentials, jumps, terminalMode{tmux: name})
 }
 
-func (m *SSHManager) connectChain(id string, profile Profile, credentials Credentials, jumps []Jump, tmuxName string) error {
+func (m *SSHManager) connectChain(id string, profile Profile, credentials Credentials, jumps []Jump, mode terminalMode) error {
 	if err := ValidateID(id); err != nil {
 		return err
 	}
@@ -160,7 +160,7 @@ func (m *SSHManager) connectChain(id string, profile Profile, credentials Creden
 	ctx, cancel := context.WithCancel(context.Background())
 	t := &sshTransport{ctx: ctx, cancel: cancel}
 	sessionCtx, sessionCancel := context.WithCancel(ctx)
-	s := &managedSession{id: id, generation: NewID(), profile: profile, transport: t, ctx: sessionCtx, cancel: sessionCancel, phase: "connecting", tmuxName: tmuxName}
+	s := &managedSession{id: id, generation: NewID(), profile: profile, transport: t, ctx: sessionCtx, cancel: sessionCancel, phase: "connecting", mode: mode}
 	m.eventGate.Lock()
 	m.mu.Lock()
 	if m.closed || len(m.sessions) >= 100 {
@@ -382,17 +382,17 @@ func (m *SSHManager) trust(id, host, fingerprint string, accept bool) error {
 }
 
 func (m *SSHManager) NewTerminal(id, sourceID string, profile Profile, initialPath *string) error {
-	return m.newTerminal(id, sourceID, profile, initialPath, "")
+	return m.newTerminal(id, sourceID, profile, initialPath, terminalMode{})
 }
 
 func (m *SSHManager) NewTmuxTerminal(id, sourceID string, profile Profile, name string) error {
 	if !validTmuxName(name) {
 		return errors.New("tmux 会话名称须为 1–64 个字母、数字、短横线或下划线")
 	}
-	return m.newTerminal(id, sourceID, profile, nil, name)
+	return m.newTerminal(id, sourceID, profile, nil, terminalMode{tmux: name})
 }
 
-func (m *SSHManager) newTerminal(id, sourceID string, profile Profile, initialPath *string, tmuxName string) error {
+func (m *SSHManager) newTerminal(id, sourceID string, profile Profile, initialPath *string, mode terminalMode) error {
 	if err := ValidateID(id); err != nil {
 		return err
 	}
@@ -422,7 +422,7 @@ func (m *SSHManager) newTerminal(id, sourceID string, profile Profile, initialPa
 		return errors.New("会话已存在")
 	}
 	ctx, cancel := context.WithCancel(source.transport.ctx)
-	s := &managedSession{id: id, generation: NewID(), profile: profile, transport: source.transport, client: source.client, ctx: ctx, cancel: cancel, phase: "authenticating", tmuxName: tmuxName}
+	s := &managedSession{id: id, generation: NewID(), profile: profile, transport: source.transport, client: source.client, ctx: ctx, cancel: cancel, phase: "authenticating", mode: mode}
 	m.sessions[id] = s
 	m.mu.Unlock()
 	m.emit(Event{"type": "state", "sessionId": s.id, "generation": s.generation, "phase": "authenticating", "message": "正在打开新的终端"})
@@ -755,14 +755,17 @@ func (m *SSHManager) openTerminal(s *managedSession, initialPath *string, reused
 	if err != nil {
 		return err
 	}
-	if s.tmuxName == "" {
-		err = channel.Shell()
-	} else {
-		command := "exec tmux new-session -A -s " + ShellQuote(s.tmuxName)
+	switch {
+	case s.mode.screen != "":
+		err = channel.Start("exec screen -r " + ShellQuote(s.mode.screen))
+	case s.mode.tmux != "":
+		command := "exec tmux new-session -A -s " + ShellQuote(s.mode.tmux)
 		if fileErr == nil {
 			command += " -c " + ShellQuote(home)
 		}
 		err = channel.Start(command)
+	default:
+		err = channel.Shell()
 	}
 	if err != nil {
 		return err
@@ -788,7 +791,7 @@ func (m *SSHManager) openTerminal(s *managedSession, initialPath *string, reused
 		}
 		m.stop(s, "disconnected", message)
 	}()
-	if s.tmuxName == "" && (initialPath != nil || s.profile.InitialPath != "" && !fallback) {
+	if s.mode == (terminalMode{}) && (initialPath != nil || s.profile.InitialPath != "" && !fallback) {
 		command := "cd -- " + ShellQuote(home)
 		if initialPath != nil {
 			command += " || exit"
@@ -907,6 +910,15 @@ func (m *SSHManager) Client(id string) (*ssh.Client, error) {
 		return nil, errors.New("请先连接服务器")
 	}
 	return s.client, nil
+}
+
+func (m *SSHManager) remoteCopyHost(id string) string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if session := m.sessions[id]; session != nil && session.phase == "connected" {
+		return strings.TrimPrefix(strings.TrimSuffix(session.profile.Host, "]"), "[")
+	}
+	return ""
 }
 
 func (m *SSHManager) SFTP(id string) (*sftp.Client, error) {

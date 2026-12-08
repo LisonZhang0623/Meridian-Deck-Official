@@ -17,7 +17,7 @@ const emit = defineEmits<{ close: [] }>()
 const modal = ref<HTMLDialogElement>()
 const saving = ref(false), error = ref('')
 const checkUpdateAvailable = !!window.sshTool.checkUpdate
-const preferences = reactive<Pick<Settings, 'terminalFontSize' | 'editorFontSize' | 'uiZoom' | 'theme' | 'sidebarSide' | 'windowCloseAction' | 'startupAnimation' | 'checkUpdatesOnStartup'>>({
+const preferences = reactive<Pick<Settings, 'terminalFontSize' | 'editorFontSize' | 'uiZoom' | 'theme' | 'sidebarSide' | 'windowCloseAction' | 'startupAnimation' | 'checkUpdatesOnStartup' | 'showFileSizes'>>({
   terminalFontSize: state.settings.terminalFontSize,
   editorFontSize: state.settings.editorFontSize,
   uiZoom: state.settings.uiZoom,
@@ -25,7 +25,8 @@ const preferences = reactive<Pick<Settings, 'terminalFontSize' | 'editorFontSize
   startupAnimation: state.settings.startupAnimation,
   sidebarSide: state.settings.sidebarSide,
   windowCloseAction: !state.traySupported && state.settings.windowCloseAction === 'tray' ? 'ask' : state.settings.windowCloseAction,
-  checkUpdatesOnStartup: state.settings.checkUpdatesOnStartup === true
+  checkUpdatesOnStartup: state.settings.checkUpdatesOnStartup === true,
+  showFileSizes: state.settings.showFileSizes === true
 })
 onMounted(() => modal.value?.showModal())
 function previewAnimation(): void {
@@ -73,6 +74,10 @@ async function save(): Promise<void> {
           <label>编辑器字号（px）<input v-model.number="preferences.editorFontSize" type="number" :min="MIN_EDITOR_FONT_SIZE" :max="MAX_EDITOR_FONT_SIZE" required></label>
           <div class="font-sample" :style="{ fontSize: preferences.terminalFontSize + 'px' }">终端字号预览</div>
           <div class="font-sample" :style="{ fontSize: preferences.editorFontSize + 'px' }">编辑器字号预览</div>
+        </fieldset>
+        <fieldset :disabled="saving">
+          <legend>远程文件</legend>
+          <label class="check"><input v-model="preferences.showFileSizes" type="checkbox">在文件树中显示文件大小</label>
         </fieldset>
         <slot />
         <fieldset v-if="checkUpdateAvailable" :disabled="saving">

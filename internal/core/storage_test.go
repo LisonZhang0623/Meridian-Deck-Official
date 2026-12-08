@@ -36,6 +36,38 @@ func fingerprintForTest() string {
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
 }
 
+func TestMoveProfilePersistsOrder(t *testing.T) {
+	dir := t.TempDir()
+	store, err := NewStore(dir, "", testCipher{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"one", "two", "three"} {
+		profile := storageTestProfile(id)
+		profile.Group = "lab"
+		if id == "two" {
+			profile.Group = "other"
+		}
+		if _, err := store.SaveProfile(profile, Credentials{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.MoveProfile("three", "two", false); err == nil {
+		t.Fatal("moved to a different group")
+	}
+	if err := store.MoveProfile("three", "one", false); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := NewStore(dir, "", testCipher{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := loaded.List()
+	if order[0].ID != "three" || order[1].ID != "one" || order[2].ID != "two" {
+		t.Fatalf("profile order was not persisted: %v", order)
+	}
+}
+
 func TestResolveSSHLoginAcceptsRendererIdentity(t *testing.T) {
 	store, err := NewStore(t.TempDir(), "", testCipher{})
 	if err != nil {
@@ -418,6 +450,7 @@ func TestAppearanceSettingsDefaultsAndPersistence(t *testing.T) {
 		t.Fatalf("wrong appearance migration: %+v", settings)
 	}
 	settings.EditorFontSize, settings.UIZoom, settings.SidebarWidth = 19, 125, 350
+	settings.SidebarPanel = "screen"
 	settings.StartupAnimation = "orbit"
 	if err := store.SaveSettings(settings); err != nil {
 		t.Fatal(err)

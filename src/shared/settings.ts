@@ -23,5 +23,5 @@ export const DEFAULT_GPU_REFRESH_SECONDS = 2
 export const DEFAULT_SETTINGS: Settings = {
   sidebarSide: 'right', sidebarCollapsed: true, sidebarPanel: 'servers', sidebarWidth: 0, theme: 'system',
   terminalFontSize: DEFAULT_TERMINAL_FONT_SIZE, editorFontSize: DEFAULT_EDITOR_FONT_SIZE, uiZoom: DEFAULT_UI_ZOOM,
-  startupAnimation: 'echo', gpuRefreshSeconds: DEFAULT_GPU_REFRESH_SECONDS, windowCloseAction: 'ask', checkUpdatesOnStartup: false,
+  startupAnimation: 'echo', gpuRefreshSeconds: DEFAULT_GPU_REFRESH_SECONDS, showFileSizes: false, windowCloseAction: 'ask', checkUpdatesOnStartup: false,
 }

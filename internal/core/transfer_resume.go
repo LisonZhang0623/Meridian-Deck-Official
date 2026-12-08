@@ -85,7 +85,7 @@ func (t *Transfers) Pause(id string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	job := t.jobs[id]
-	if job == nil || job.transfer.Purpose == "drag" || job.transfer.Status != "running" || job.committing || job.ctx.Err() != nil {
+	if job == nil || job.transfer.Purpose == "drag" || job.peer != nil || job.transfer.Status != "running" || job.committing || job.ctx.Err() != nil {
 		return errors.New("该任务现在不能暂停")
 	}
 	job.pauseRequested = true

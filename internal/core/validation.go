@@ -182,7 +182,7 @@ func ValidateSettings(value Settings) (Settings, error) {
 		return Settings{}, errors.New("显卡刷新间隔必须是 1–3600 的整数秒")
 	}
 	switch value.SidebarPanel {
-	case "servers", "files", "gpu", "commands", "logs", "forwards", "resources":
+	case "servers", "files", "gpu", "commands", "logs", "forwards", "resources", "screen":
 	default:
 		return Settings{}, errors.New("无效的侧栏面板")
 	}

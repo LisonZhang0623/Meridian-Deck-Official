@@ -73,6 +73,7 @@ type Service struct {
 	nas          nasSelection
 	nasSelecting atomic.Bool
 	updates      updateChecker
+	videos       []videoGrant
 }
 type Hooks struct {
 	StartupSettings core.Settings
@@ -331,6 +332,16 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 			s.emit(core.Event{"type": "profiles", "profiles": s.store.List()})
 		}
 		return saved, err
+	case "profile:move":
+		var after bool
+		if err := decode(args, &id, &a, &after); err != nil {
+			return nil, err
+		}
+		err := s.store.MoveProfile(id, a, after)
+		if err == nil {
+			s.emit(core.Event{"type": "profiles", "profiles": s.store.List()})
+		}
+		return nil, err
 	case "profile:delete":
 		if err := decode(args, &id); err != nil {
 			return nil, err
@@ -355,7 +366,7 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return file, err
-	case "ssh:connect", "ssh:connectChain", "ssh:connectTmux":
+	case "ssh:connect", "ssh:connectChain", "ssh:connectTmux", "ssh:connectScreen":
 		var input, jumpInput core.Credentials
 		var hops map[string]core.Credentials
 		var expectedIdentity *string
@@ -365,7 +376,7 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 			fields = append(fields, &jumpInput)
 		case "ssh:connectChain":
 			fields = append(fields, &hops)
-		case "ssh:connectTmux":
+		case "ssh:connectTmux", "ssh:connectScreen":
 			fields = append(fields, &hops, &b)
 		}
 		if len(args) == len(fields)+1 {
@@ -382,6 +393,9 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 		if op == "ssh:connectTmux" {
 			return nil, s.ssh.ConnectTmux(id, login.Profile, login.Credentials, login.Jumps, b)
 		}
+		if op == "ssh:connectScreen" {
+			return nil, s.ssh.ConnectScreen(id, login.Profile, login.Credentials, login.Jumps, b)
+		}
 		return nil, s.ssh.ConnectChain(id, login.Profile, login.Credentials, login.Jumps)
 	case "ssh:answerChallenge":
 		var answers []string
@@ -389,13 +403,16 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, s.ssh.AnswerChallenge(id, a, answers)
-	case "ssh:newTmuxTerminal":
+	case "ssh:newTmuxTerminal", "ssh:newScreenTerminal":
 		if err := decode(args, &id, &a, &b, &c); err != nil {
 			return nil, err
 		}
 		p, err := s.store.Get(b)
 		if err != nil {
 			return nil, err
+		}
+		if op == "ssh:newScreenTerminal" {
+			return nil, s.ssh.NewScreenTerminal(id, a, p, c)
 		}
 		return nil, s.ssh.NewTmuxTerminal(id, a, p, c)
 	case "ssh:newTerminal":
@@ -408,6 +425,19 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, s.ssh.NewTerminal(id, a, p, initial)
+	case "screen:list":
+		if err := decode(args, &id); err != nil {
+			return nil, err
+		}
+		return s.ssh.ListScreen(id)
+	case "screen:create", "screen:terminate":
+		if err := decode(args, &id, &a); err != nil {
+			return nil, err
+		}
+		if op == "screen:create" {
+			return nil, s.ssh.CreateScreen(id, a)
+		}
+		return nil, s.ssh.TerminateScreen(id, a)
 	case "ssh:disconnect":
 		if err := decode(args, &id); err != nil {
 			return nil, err
@@ -548,7 +578,15 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 		if err := decode(args, &id, &a); err != nil {
 			return nil, err
 		}
-		return s.files.Preview(id, a)
+		identity, err := s.ssh.Identity(id)
+		if err != nil {
+			return nil, err
+		}
+		preview, err := s.files.Preview(id, a)
+		if err == nil && preview.Kind == "video" {
+			preview.Content = s.videoURL(id, identity, preview)
+		}
+		return preview, err
 	case "files:previewPage":
 		var offset int64
 		if err := decode(args, &id, &a, &offset, &b); err != nil {
@@ -580,6 +618,12 @@ func (s *Service) call(op string, args []json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return nil, s.files.Delete(id, a, enabled)
+	case "transfer:remote":
+		var paths []string
+		if err := decode(args, &id, &a, &paths, &b); err != nil {
+			return nil, err
+		}
+		return nil, s.transfers.CopyRemote(id, a, paths, b)
 	case "transfer:upload":
 		var tokens []string
 		if err := decode(args, &id, &a, &tokens); err != nil {

@@ -11,7 +11,7 @@ export interface Workspace {
   terminalNumber: number; customName?: string
   sftpError?: string; activeDocument: string; documents: DocumentTab[]; tree: Record<string, RemoteEntry[]>
   expanded: Set<string>; loading: Set<string>; terminalBuffer: string[]; terminalBytes: number
-  terminalDirectory?: string; tmuxName?: string
+  terminalDirectory?: string; tmuxName?: string; screenId?: string
   terminalInputRevision?: number; terminalInputPending?: boolean; terminalAlternate?: boolean; terminalAtPrompt?: boolean
 }
 export const state = reactive({
@@ -25,9 +25,13 @@ export const state = reactive({
 })
 const dismissedTransferIds = new Set<string>()
 
-export function dismissCompletedTransfers(id?: string): void {
+export function canDismissTransfer(transfer: Transfer): boolean {
+  return transfer.status === 'completed' || transfer.status === 'failed' || transfer.status === 'cancelled'
+}
+
+export function dismissTransferRecords(id?: string): void {
   state.transfers = state.transfers.filter(transfer => {
-    if (transfer.status !== 'completed' || (id !== undefined && transfer.id !== id)) return true
+    if (!canDismissTransfer(transfer) || (id !== undefined && transfer.id !== id)) return true
     dismissedTransferIds.add(transfer.id)
     return false
   })
@@ -250,12 +254,14 @@ export function needsLoginCredentials(profile: Profile, provided: Credentials = 
   return !profile.hasCredentials && (profile.authType === 'password' && provided.password === undefined || profile.authType === 'key' && provided.passphrase === undefined)
 }
 
-function openSSHConnection(id: string, profile: Profile, expected: string, credentials: Credentials, legacyJump?: Credentials, hopCredentials?: Record<string, Credentials>, tmuxName?: string): Promise<Result<void>> {
+type TerminalMode = { kind: 'tmux' | 'screen'; name: string }
+function openSSHConnection(id: string, profile: Profile, expected: string, credentials: Credentials, legacyJump?: Credentials, hopCredentials?: Record<string, Credentials>, mode?: TerminalMode): Promise<Result<void>> {
   const api = window.sshTool, hops = profileJumpHops(profile)
-  if (tmuxName) {
-    if (!api.connectTmux) throw new Error('当前版本不支持接回 tmux 会话')
+  if (mode) {
+    const resume = mode.kind === 'screen' ? api.connectScreen : api.connectTmux
+    if (!resume) throw new Error('当前版本不支持恢复该终端')
     const supplied = hopCredentials || (hops.length === 1 && legacyJump ? { [hops[0].id]: legacyJump } : {})
-    return api.connectTmux(id, profile.id, credentials, supplied, tmuxName, expected)
+    return resume(id, profile.id, credentials, supplied, mode.name, expected)
   }
   if (hops.length > 1) {
     if (!api.connectChain) throw new Error('当前版本不支持多跳 SSH 连接')
@@ -290,14 +296,22 @@ export async function openTmuxTerminal(session: Workspace, name: string): Promis
   if (!profile || session.phase !== 'connected' || session.connectionKey !== connectionIdentity(profile)) throw new Error('请先连接当前服务器')
   if (!window.sshTool.newTmuxTerminal) throw new Error('当前桌面后端不支持 tmux 集成')
   if (!/^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,63}$/.test(name)) throw new Error('请输入 1–64 个字母、数字、下划线或短横线，开头不能是短横线')
-  await connect(profile, {}, undefined, session.id, undefined, undefined, undefined, name)
+  await connect(profile, {}, undefined, session.id, undefined, undefined, undefined, { kind: 'tmux', name })
 }
-export async function connect(profile: Profile, credentials: Credentials, reconnectId?: string, sourceId?: string, initialPath?: string, jumpCredentials?: Credentials, hopCredentials?: Record<string, Credentials>, tmuxName?: string): Promise<Workspace | undefined> {
+export async function openScreenTerminal(session: Workspace, id: string): Promise<void> {
+  const profile = state.profiles.find(p => p.id === session.profileId)
+  if (!profile || session.phase !== 'connected' || session.connectionKey !== connectionIdentity(profile)) throw new Error('请先连接当前服务器')
+  if (!window.sshTool.newScreenTerminal) throw new Error('当前桌面后端不支持 Screen')
+  await connect(profile, {}, undefined, session.id, undefined, undefined, undefined, { kind: 'screen', name: id })
+}
+
+export async function connect(profile: Profile, credentials: Credentials, reconnectId?: string, sourceId?: string, initialPath?: string, jumpCredentials?: Credentials, hopCredentials?: Record<string, Credentials>, mode?: TerminalMode): Promise<Workspace | undefined> {
   let session = state.sessions.find(s => s.id === reconnectId)
   if (session && ['connecting', 'verifying', 'authenticating', 'connected'].includes(session.phase)) return
   const connectionKey = connectionIdentity(profile)
   if (session?.connectionKey !== connectionKey) session = undefined
-  if (session && !tmuxName) tmuxName = session.tmuxName
+  if (!mode && session?.screenId) mode = { kind: 'screen', name: session.screenId }
+  if (!mode && session?.tmuxName) mode = { kind: 'tmux', name: session.tmuxName }
   if (!session) {
     const host = profile.host.includes(':') && !profile.host.startsWith('[') ? `[${profile.host}]` : profile.host
     const terminalNumber = state.sessions.reduce((max, candidate) => candidate.profileId === profile.id ? Math.max(max, candidate.terminalNumber) : max, 0) + 1
@@ -318,8 +332,9 @@ export async function connect(profile: Profile, credentials: Credentials, reconn
     session.terminalAtPrompt = false
     for (const doc of session.documents) doc.busy = false
   }
-  session.tmuxName = tmuxName
-  session.name = session.customName || [profile.name, tmuxName, `终端 ${session.terminalNumber}`].filter(Boolean).join(' · ')
+  session.tmuxName = mode?.kind === 'tmux' ? mode.name : undefined
+  session.screenId = mode?.kind === 'screen' ? mode.name : undefined
+  session.name = session.customName || [profile.name, session.tmuxName || (session.screenId && 'Screen ' + session.screenId), `终端 ${session.terminalNumber}`].filter(Boolean).join(' · ')
   session.phase = 'connecting'; session.message = sourceId ? '正在新建终端' : '正在连接服务器'; session.activeDocument = 'terminal'
   state.activeId = session.id; state.selectedProfileId = profile.id
   refreshFileBusy()
@@ -328,9 +343,13 @@ export async function connect(profile: Profile, credentials: Credentials, reconn
   if (!request.current()) return
   try {
     let result: Result<void>
-    if (sourceId && tmuxName) result = await window.sshTool.newTmuxTerminal!(request.id, sourceId, profile.id, tmuxName)
+    if (sourceId && mode) {
+      const resume = mode.kind === 'screen' ? window.sshTool.newScreenTerminal : window.sshTool.newTmuxTerminal
+      if (!resume) throw new Error('当前版本不支持恢复该终端')
+      result = await resume(request.id, sourceId, profile.id, mode.name)
+    }
     else if (sourceId) result = initialPath === undefined ? await window.sshTool.newTerminal(request.id, sourceId, profile.id) : await window.sshTool.newTerminal(request.id, sourceId, profile.id, initialPath)
-    else result = await openSSHConnection(request.id, profile, connectionKey, credentials, jumpCredentials, hopCredentials, tmuxName)
+    else result = await openSSHConnection(request.id, profile, connectionKey, credentials, jumpCredentials, hopCredentials, mode)
     if (!request.current()) return
     unwrap(result)
     return session

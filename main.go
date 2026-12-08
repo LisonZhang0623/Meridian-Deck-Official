@@ -153,7 +153,7 @@ func main() {
 	identity := sha256.Sum256([]byte(strings.ToLower(directory)))
 	app = application.New(application.Options{
 		Name: appName, Icon: appIcon, Description: "SSH / SFTP 远程工作台", Services: []application.Service{application.NewService(service)},
-		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(static)},
+		Assets:     application.AssetOptions{Handler: application.AssetFileServerFS(static), Middleware: service.VideoAssets},
 		OnShutdown: hooks.Close,
 		Windows:    application.WindowsOptions{WebviewUserDataPath: filepath.Join(directory, "webview")},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: fmt.Sprintf("SSHTool-Wails-%x", identity[:12]), OnSecondInstanceLaunch: func(application.SecondInstanceData) {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { state, connect, initialize, newProfile, openDirectoryTerminal, prepareDragDownload, dragDownloads, dragKey, dragRemoteFile, retryTransfer, dismissCompletedTransfers, loadDirectory, openFile, refreshFileTree } from '../src/renderer/src/workbench'
+import { state, connect, initialize, newProfile, openDirectoryTerminal, prepareDragDownload, dragDownloads, dragKey, dragRemoteFile, retryTransfer, dismissTransferRecords, loadDirectory, openFile, refreshFileTree } from '../src/renderer/src/workbench'
 import { DEFAULT_SETTINGS } from '../src/shared/settings'
 import { confirmAction } from '../src/renderer/src/confirmation'
 
@@ -159,8 +159,8 @@ describe('file tree shortcuts', () => {
   })
 })
 
-describe('completed transfer records', () => {
-  it('removes one success or all successes while preserving other transfer statuses and future completions', () => {
+describe('finished transfer records', () => {
+  it('clears completed and failed records while preserving active jobs and future completions', () => {
     const download: Transfer = {
       id: 'completed-download', sessionId: state.sessions[0].id, name: entry.name, direction: 'download',
       remotePath: entry.path, size: entry.size, transferred: entry.size, speed: 0, status: 'completed'
@@ -170,17 +170,18 @@ describe('completed transfer records', () => {
     const failed: Transfer = { ...download, id: 'failed-download', transferred: 1, status: 'failed', error: '连接中断' }
     for (const transfer of [download, upload, running, failed]) listener({ type: 'transfer', transfer })
 
-    dismissCompletedTransfers(download.id)
-    dismissCompletedTransfers(running.id)
+    dismissTransferRecords(download.id)
+    dismissTransferRecords(running.id)
     expect(state.transfers.map(transfer => transfer.id)).toEqual([failed.id, running.id, upload.id])
 
-    dismissCompletedTransfers()
+    dismissTransferRecords()
     listener({ type: 'transfer', transfer: download })
     listener({ type: 'transfer', transfer: upload })
-    expect(state.transfers).toEqual([failed, running])
+    listener({ type: 'transfer', transfer: failed })
+    expect(state.transfers).toEqual([running])
 
     const finished = { ...running, status: 'completed', transferred: running.size } as const
     listener({ type: 'transfer', transfer: finished })
-    expect(state.transfers).toEqual([failed, finished])
+    expect(state.transfers).toEqual([finished])
   })
 })

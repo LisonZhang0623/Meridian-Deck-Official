@@ -17,6 +17,7 @@ import { attempt, saveDocument, reloadDocument, sizeLabel, openFile, parentPath,
 import StaticHtmlPreview from './StaticHtmlPreview.vue'
 import { previewResources, type PreviewResources } from '../preview-resources'
 import DocumentReadView from './DocumentReadView.vue'
+import VideoPreview from './VideoPreview.vue'
 import ImageGallery from './ImageGallery.vue'
 import PagedTextPreview from './PagedTextPreview.vue'
 
@@ -245,7 +246,7 @@ onBeforeUnmount(() => { separate?.dispose(); editor?.destroy(); editor = undefin
         </template>
         <button v-if="!doc.conflict" class="icon-button" title="重新加载" aria-label="重新加载" :disabled="doc.busy || !connected" @click="reload"><RotateCw :size="15"/></button>
       </template>
-      <template v-else>
+      <template v-else-if="doc.preview.kind === 'image'">
         <button v-if="!detached" :aria-pressed="galleryOpen" @click="galleryOpen = !galleryOpen"><LayoutGrid :size="14"/>{{ galleryOpen ? '返回单图' : '图片网格' }}</button>
         <template v-if="!galleryOpen">
           <span v-if="imageWidth" class="muted preview-meta">{{ imageWidth }} × {{ imageHeight }} · {{ fitImage ? '适应窗口' : zoom + '%' }}</span>
@@ -257,6 +258,7 @@ onBeforeUnmount(() => { separate?.dispose(); editor?.destroy(); editor = undefin
           <button class="icon-button" aria-label="适应窗口" title="适应窗口 (F)" :aria-pressed="fitImage" :disabled="!imageWidth || imageError" @click="fitImage = true"><Maximize :size="15"/></button>
         </template>
       </template>
+      <button v-if="doc.preview.kind === 'video'" type="button" class="icon-button" title="重新加载视频" aria-label="重新加载视频" :disabled="doc.busy || !connected" @click="reload"><RotateCw :size="15"/></button>
     </div>
     <div v-if="doc.error || formatError" class="inline-error" role="alert">
       {{ doc.error || formatError }}
@@ -270,6 +272,7 @@ onBeforeUnmount(() => { separate?.dispose(); editor?.destroy(); editor = undefin
         <DocumentReadView v-else-if="viewMode !== 'source' && readMode && readMode !== 'html'" :source="doc.content" :mode="readMode" :path="doc.path" :assets="assets" />
       </div>
     </template>
+    <VideoPreview v-else-if="doc.preview.kind === 'video'" :key="doc.content" :src="doc.content" :active="focused" />
     <ImageGallery v-else-if="galleryOpen" :session="session" :current="doc.path" :active="focused" @open="selectImage" />
     <div v-else ref="imagePanel" class="image-preview" tabindex="0" @pointerdown="imagePanel?.focus()" @wheel="wheel">
       <p v-if="imageError" class="danger" role="alert">无法解码这张图片，请下载后检查文件。</p>

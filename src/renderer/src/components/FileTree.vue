@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { ChevronRight, ChevronDown, Download, Folder, FolderOpen, FileCode, FileImage, FileText, Link, LoaderCircle } from '@lucide/vue'
-import { attempt, enterDirectory, openFile, dragDownloads, dragKey, dragRemoteFile, requestDragDownload, type Workspace } from '../workbench'
+import { attempt, enterDirectory, openFile, dragDownloads, dragKey, dragRemoteFile, requestDragDownload, sizeLabel, state, type Workspace } from '../workbench'
 import type { RemoteEntry } from '../../../shared/types'
-import { inject } from 'vue'
+import { computed, inject } from 'vue'
+import { searchDirectoryEntries } from '../file-selection'
 import type { useFileSelection } from '../file-selection'
 const selection = inject<ReturnType<typeof useFileSelection>>('file-selection')!
-const props = defineProps<{ session: Workspace; path: string; depth?: number; nasDropTarget?: string; nasDropMode?: boolean }>()
+const props = defineProps<{ session: Workspace; path: string; search?: string; depth?: number; nasDropTarget?: string; nasDropMode?: boolean }>()
 const emit = defineEmits<{ context: [event: MouseEvent, entry: RemoteEntry]; dragToNas: [event: PointerEvent, entry: RemoteEntry] }>()
 const api = window.sshTool
+const visibleEntries = computed(() => searchDirectoryEntries(props.session.tree[props.path] || [], props.search || ''))
 function localDragAvailable(entry: RemoteEntry): boolean {
   return props.session.phase === 'connected' && !props.session.sftpError && (entry.type === 'file' || entry.type === 'directory' && !!(api.prepareDragDirectory || api.downloadDirectory))
 }
@@ -33,7 +35,7 @@ function doubleClickEntry(entry: RemoteEntry): void {
 </script>
 <template>
   <ul class="file-tree" :aria-label="path">
-    <li v-for="entry in session.tree[path] || []" :key="entry.path">
+    <li v-for="entry in visibleEntries" :key="entry.path">
       <div class="remote-entry-row" :data-nas-directory="entry.type === 'directory' ? entry.path : undefined">
         <button type="button" class="file-row" :data-entry="entry.path" :data-parent="path" :aria-pressed="selection.paths.value.has(entry.path)" @keyup.tab="selection.select(path, entry.path)" :class="{ selected: selection.paths.value.has(entry.path) || nasDropTarget === entry.path, 'remote-nas-source': nasDropMode && entry.type !== 'link' }"
           :style="{ paddingLeft: ((depth || 0) * 16 + 8) + 'px' }" :title="entryTitle(entry)" :draggable="localDragAvailable(entry) && !nasDropMode"
@@ -43,22 +45,24 @@ function doubleClickEntry(entry: RemoteEntry): void {
           <LoaderCircle v-if="session.loading.has(entry.path)" :size="13" class="spin"/><component :is="session.expanded.has(entry.path) ? ChevronDown : ChevronRight" v-else-if="entry.type === 'directory'" :size="13"/><span v-else class="tree-spacer"></span>
           <component :is="entry.type === 'directory' ? session.expanded.has(entry.path) ? FolderOpen : Folder : icon(entry)" :size="15" :class="{ 'folder-icon': entry.type === 'directory', danger: entry.targetType === 'missing' }"/>
           <span class="file-entry-name">{{ entry.name }}<span v-if="entry.linkTarget" class="muted"> → {{ entry.linkTarget }}</span></span>
+          <small v-if="state.settings.showFileSizes && entry.type === 'file'" class="file-entry-size" :title="`${entry.size} 字节`">{{ sizeLabel(entry.size) }}</small>
           <small v-if="entry.targetType === 'missing'" class="link-label danger">目标不存在</small><small v-else-if="entry.hardLink" class="link-label muted">硬链接</small>
           <small v-if="dragDownloads[dragKey(session.id, entry)]" class="drag-file-status" :class="dragDownloads[dragKey(session.id, entry)].status">{{ dragDownloads[dragKey(session.id, entry)].status === 'preparing' ? '准备中' : dragDownloads[dragKey(session.id, entry)].status === 'ready' ? '可拖出' : '准备失败' }}</small>
         </button>
         <button v-if="nasDropMode && localDragAvailable(entry)" type="button" class="icon-button local-drag-handle" draggable="true" :aria-label="`下载到本机 ${entry.name}`" title="拖到本机或点击准备下载"
           @dragstart="dragRemoteFile($event, session, entry)" @click="attempt(() => requestDragDownload(session, entry))"><Download :size="13"/></button>
       </div>
-      <FileTree v-if="entry.type === 'directory' && session.expanded.has(entry.path)" :session="session" :path="entry.path" :depth="(depth || 0) + 1" :nas-drop-target="nasDropTarget" :nas-drop-mode="nasDropMode" @context="(event, child) => emit('context', event, child)" @drag-to-nas="(event, child) => emit('dragToNas', event, child)"/>
+      <FileTree v-if="!search && entry.type === 'directory' && session.expanded.has(entry.path)" :session="session" :path="entry.path" :depth="(depth || 0) + 1" :nas-drop-target="nasDropTarget" :nas-drop-mode="nasDropMode" @context="(event, child) => emit('context', event, child)" @drag-to-nas="(event, child) => emit('dragToNas', event, child)"/>
     </li>
-    <li v-if="session.tree[path]?.length === 0" class="empty-folder" :style="{ paddingLeft: ((depth || 0) * 16 + 28) + 'px' }">空文件夹</li>
+    <li v-if="!visibleEntries.length && session.tree[path]" class="empty-folder" :style="{ paddingLeft: ((depth || 0) * 16 + 28) + 'px' }">{{ search ? '当前文件夹没有匹配项' : '空文件夹' }}</li>
   </ul>
 </template>
 
 <style scoped>
 .remote-entry-row { display: flex; align-items: stretch; }
 .remote-entry-row .file-row { flex: 1; min-width: 0; }
-.link-label { flex-shrink: 0; font-size: 10px; }
+.link-label, .file-entry-size { flex-shrink: 0; font-size: 10px; }
+.file-entry-size { color: var(--muted); font-variant-numeric: tabular-nums; }
 .remote-nas-source, .local-drag-handle { cursor: grab; user-select: none; }
 .remote-nas-source:active, .local-drag-handle:active { cursor: grabbing; }
 .local-drag-handle { flex: 0 0 28px; padding: 4px; }

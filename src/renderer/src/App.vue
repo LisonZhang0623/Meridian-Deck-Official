@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, provide, onMounted, onBeforeUnmount, ref, watch } from 'vue'
-import { Terminal, Server, Plus, X, Settings, Trash2, Search, FolderTree, ArrowUp, HardDrive, LocateFixed, RefreshCw, Upload, FilePlus, FolderPlus, Plug, Unplug, ShieldCheck, AlertTriangle, LoaderCircle, FileText, Image, Download, Pencil, Copy, Columns2, Rows2, SquareTerminal } from '@lucide/vue'
+import { Terminal, Server, Plus, X, Settings, Trash2, Search, FolderTree, ArrowUp, HardDrive, LocateFixed, RefreshCw, Upload, FilePlus, FolderPlus, Plug, Unplug, ShieldCheck, AlertTriangle, LoaderCircle, FileText, Image, Download, Pencil, Copy, Columns2, Rows2, SquareTerminal, Bookmark, Film } from '@lucide/vue'
 import { version } from '../../../package.json'
 import lightAppIcon from './assets/meridian-deck-icon.png'
 import darkAppIcon from './assets/meridian-deck-icon-dark.png'
@@ -25,7 +25,8 @@ import { confirmAction, pendingConfirmation, resolveConfirmation } from './confi
 import UpdateDialog from './components/UpdateDialog.vue'
 import CredentialsDialog from './components/CredentialsDialog.vue'
 import EditorPane from './components/EditorPane.vue'
-import { useFileSelection } from './file-selection'
+import { useFolderBookmarks } from './folder-bookmarks'
+import { searchDirectoryEntries, useFileSelection } from './file-selection'
 import FileTree from './components/FileTree.vue'
 import NasPanel from './components/NasPanel.vue'
 import ServerList from './components/ServerList.vue'
@@ -36,6 +37,8 @@ import ResourcesPanel from './components/ResourcesPanel.vue'
 import FtpDialog from './components/FtpDialog.vue'
 import AuthChallengeDialog from './components/AuthChallengeDialog.vue'
 import EnvironmentDialog from './components/EnvironmentDialog.vue'
+import ScreenPanel from './components/ScreenPanel.vue'
+import RemoteCopyDialog from './components/RemoteCopyDialog.vue'
 import FileSyncDialog from './components/FileSyncDialog.vue'
 import { uploadFolder, downloadFolder, removeRemoteTree } from './file-actions'
 import { useTerminalLayout } from './terminal-layout'
@@ -73,7 +76,7 @@ const ftpDialogOpen = ref(false)
 const environmentSession = ref<Workspace>()
 const syncTarget = ref<{ session: Workspace; directory: string } | null>(null)
 const workspaceContent = ref<HTMLElement>()
-const { followDirectory, split, shown: shownSplit, openSplit, inSplit, focusPane, splitChoice, splitTargets, canCreateSplit, splitBusy, closeSplitChoice, confirmSplit, splitRatio, setSplitRatio, splitDragSource, splitDragTarget, startSplitDrag, moveSplitDrag, finishSplitDrag, cancelSplitDrag, consumeSplitDragClick } = useTerminalLayout(() => workspaceContent.value)
+const { followDirectory, split, shown: shownSplit, openSplit, inSplit, focusPane, splitChoice, splitTargets, canCreateSplit, splitBusy, closeSplitChoice, confirmSplit, splitRatio, setSplitRatio, tabDrop, moveTab, splitDragSource, splitDragTarget, startSplitDrag, moveSplitDrag, finishSplitDrag, cancelSplitDrag, consumeSplitDragClick } = useTerminalLayout(() => workspaceContent.value, () => sessionStrip.value)
 const sidebarWidth = computed({
   get: () => state.settings.sidebarWidth,
   set: width => { state.settings.sidebarWidth = width }
@@ -133,9 +136,26 @@ function triggerTerminalSearch(): void {
 const fileReady = computed(() => active.value?.phase === 'connected' && !active.value?.sftpError)
 const fileDropEnabled = computed(() => fileReady.value && !state.settings.sidebarCollapsed && state.settings.sidebarPanel === 'files')
 useFileTreeRefresh(fileDropEnabled)
+const searchOpen = ref(false), searchText = ref(''), searchField = ref<HTMLInputElement>()
+const folderQuery = computed(() => searchText.value.trim())
+const bookmarksOpen = ref(false)
+const { bookmarks, toggleBookmark } = useFolderBookmarks(active)
+function openFolderSearch(): void {
+  searchOpen.value = true
+  void nextTick(() => searchField.value?.focus())
+}
+function closeFolderSearch(): void {
+  searchOpen.value = false
+  searchText.value = ''
+}
+watch(() => [active.value?.id, active.value?.directory], () => {
+  closeFolderSearch()
+  bookmarksOpen.value = false
+})
 const selection = useFileSelection(path => {
   const session = active.value
   if (!session || !path) return []
+  if (folderQuery.value) return path === session.directory ? searchDirectoryEntries(session.tree[path] || [], folderQuery.value) : []
   let visible = path
   while (visible !== session.directory) {
     const parent = parentPath(visible)
@@ -297,6 +317,12 @@ async function sessionKey(event: KeyboardEvent, session: Workspace): Promise<voi
   const index = state.sessions.indexOf(session), count = state.sessions.length
   if (index < 0 || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
+  if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    const after = event.key === 'ArrowRight'
+    const target = state.sessions[index + (after ? 1 : -1)]
+    if (target) moveTab(session, target, after)
+    return
+  }
   const target = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1 : (index + (event.key === 'ArrowRight' ? 1 : count - 1)) % count
   const id = state.sessions[target].id
   state.activeId = id
@@ -313,6 +339,10 @@ async function submitName(): Promise<void> {
 async function createEntry(directory: boolean): Promise<void> {
   const s = active.value; if (!s) return
   await openName(directory ? '新建文件夹' : '新建文件', '', async name => { unwrap(await api.createEntry(s.id, s.directory, name, directory)); await loadDirectory(s, s.directory, true) })
+}
+async function showScreen(): Promise<void> {
+  await setLayout({ sidebarPanel: 'screen', sidebarCollapsed: false })
+  document.getElementById('sidebar-panel-screen')?.focus()
 }
 async function showTmux(): Promise<void> {
   const session = active.value
@@ -369,7 +399,8 @@ function fileShortcut(event: KeyboardEvent) {
   const selected = selection.selected.value
   const single = selected.length === 1 ? selected[0] : undefined
   let run: (() => void | Promise<void>) | undefined
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') run = () => selection.all(dir)
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'f') run = openFolderSearch
+  else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') run = () => selection.all(dir)
   else if (event.altKey && event.key === 'ArrowUp') run = () => enterDirectory(session, parentPath(session.directory))
   else if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     switch (event.key) {
@@ -386,12 +417,18 @@ function fileShortcut(event: KeyboardEvent) {
     if (!event.repeat) void attempt(async () => { await run() })
   }
 }
+watch(folderQuery, () => selection.reset(active.value?.directory))
+const remoteCopy = ref<{ session: Workspace; paths: string[] }>()
 async function fileAction(action: string): Promise<void> {
   const context = menu.value; menu.value = null; if (!context) return
   const { entry, session } = context
   if (action === 'open') { await openFile(session, entry); return }
   if (action === 'enter') { await enterDirectory(session, entry.path); return }
   if (action === 'copy') { await navigator.clipboard.writeText(entry.path); notify('已复制远程路径'); return }
+  if (action === 'bookmark') {
+    if (session.id === active.value?.id) toggleBookmark(entry.path)
+    return
+  }
   if (action === 'terminal') { await openDirectoryTerminal(session, entry.path); return }
   if (action === 'startup') {
     const profile = state.profiles.find(item => item.id === session.profileId)
@@ -401,6 +438,13 @@ async function fileAction(action: string): Promise<void> {
     return
   }
   if (action === 'drag') { await requestDragDownload(session, entry); return }
+  if (action === 'remote-copy') {
+    const entries = selection.selected.value
+    const files = entries.some(item => item.path === entry.path) ? entries : [entry]
+    if (files.some(item => item.type === 'link')) throw new Error('请选择普通文件或文件夹')
+    remoteCopy.value = { session, paths: files.map(file => file.path) }
+    return
+  }
   if (action === 'log') { logTargets[session.id] = entry.path; await setLayout({ sidebarPanel: 'logs', sidebarCollapsed: false }); return }
   if (action === 'download') {
     if (entry.type === 'directory') { await downloadFolder(session, entry.path); return }
@@ -498,7 +542,7 @@ function nativeDrop(event: Event): void {
     <header class="topbar" :class="{ 'custom-titlebar': captionWindow }">
       <div class="brand" @dblclick="toggleWindowSize"><img draggable="false" :src="appIcon" width="19" height="19" alt=""/><strong>Meridian Deck</strong></div>
       <span class="brand-divider" aria-hidden="true"></span>
-      <WorkbenchMenu @create-connection="editProfile()" @edit-connection="editProfile(selectedProfile)" @open-settings="settingsDialogOpen = true" @check-update="checkUpdate()" :split="!!split" :follow-directory="followDirectory" @split-terminal="openSplit" @rename-terminal="renameTerminal()" @unsplit="split = null" @open-tmux="attempt(showTmux)" @toggle-follow="attempt(toggleFollow)" @import-config="attempt(importConfig)" @export-config="attempt(exportConfig)" @open-ftp="ftpDialogOpen = true"/>
+      <WorkbenchMenu @create-connection="editProfile()" @edit-connection="editProfile(selectedProfile)" @open-settings="settingsDialogOpen = true" @check-update="checkUpdate()" :split="!!split" :follow-directory="followDirectory" @split-terminal="openSplit" @rename-terminal="renameTerminal()" @unsplit="split = null" @open-tmux="attempt(showTmux)" @open-screen="attempt(showScreen)" @toggle-follow="attempt(toggleFollow)" @import-config="attempt(importConfig)" @export-config="attempt(exportConfig)" @open-ftp="ftpDialogOpen = true"/>
       <span v-if="captionWindow" class="caption-drag-space" aria-hidden="true" @dblclick="toggleWindowSize"></span>
       <div class="topbar-right">
         <template v-if="active">
@@ -518,8 +562,8 @@ function nativeDrop(event: Event): void {
     </header>
     <nav class="session-tabs" aria-label="服务器会话">
       <div ref="sessionStrip" class="session-strip">
-        <div v-for="session in state.sessions" :key="session.id" class="session-tab" :class="{ active: state.activeId === session.id }" @contextmenu="openTabMenu($event, { kind: 'session', session })" @keydown="openTabMenu($event, { kind: 'session', session })">
-          <button class="session-select" type="button" :title="sessionTooltip(session)" :aria-current="state.activeId === session.id ? 'true' : undefined" :aria-label="`${session.name}，${phaseLabels[session.phase]}`" :class="{ 'session-draggable': session.phase === 'connected', 'session-dragging': splitDragSource === session }" @click="!consumeSplitDragClick($event) && (state.activeId = session.id)" @dblclick="!consumeSplitDragClick($event) && renameTerminal(session)" @keydown="sessionKey($event, session)" @pointerdown="startSplitDrag($event, session)" @pointermove="moveSplitDrag" @pointerup="finishSplitDrag" @pointercancel="cancelSplitDrag" @lostpointercapture="cancelSplitDrag">
+        <div v-for="session in state.sessions" :key="session.id" class="session-tab" :data-sort-tab="session.id" :class="{ active: state.activeId === session.id, 'sort-before': tabDrop?.id === session.id && !tabDrop.after, 'sort-after': tabDrop?.id === session.id && tabDrop.after }" @contextmenu="openTabMenu($event, { kind: 'session', session })" @keydown="openTabMenu($event, { kind: 'session', session })">
+          <button class="session-select" type="button" :title="sessionTooltip(session)" :aria-current="state.activeId === session.id ? 'true' : undefined" :aria-label="`${session.name}，${phaseLabels[session.phase]}`" :class="{ 'session-draggable': state.sessions.length > 1 || session.phase === 'connected', 'session-dragging': splitDragSource === session }" @click="!consumeSplitDragClick($event) && (state.activeId = session.id)" @dblclick="!consumeSplitDragClick($event) && renameTerminal(session)" @keydown="sessionKey($event, session)" @pointerdown="startSplitDrag($event, session)" @pointermove="moveSplitDrag" @pointerup="finishSplitDrag" @pointercancel="cancelSplitDrag" @lostpointercapture="cancelSplitDrag">
             <span class="connection-dot" :data-phase="session.phase" aria-hidden="true"></span><span>{{ session.name }}</span>
           </button>
           <button class="tab-close" type="button" :aria-label="'关闭 ' + session.name" @click="attempt(() => closeSession(session))"><X :size="12"/></button>
@@ -535,7 +579,7 @@ function nativeDrop(event: Event): void {
       </div>
     </nav>
     <div class="app-body">
-      <aside v-show="!state.settings.sidebarCollapsed" id="workbench-sidebar" class="sidebar" :class="{ 'gpu-sidebar': state.settings.sidebarPanel === 'gpu', 'tools-sidebar': ['commands','logs','forwards','resources'].includes(state.settings.sidebarPanel) }" :style="{ '--sidebar-width': sidebarWidth ? `${sidebarWidth}px` : undefined }">
+      <aside v-show="!state.settings.sidebarCollapsed" id="workbench-sidebar" class="sidebar" :class="{ 'gpu-sidebar': state.settings.sidebarPanel === 'gpu', 'tools-sidebar': ['commands','logs','forwards','resources','screen'].includes(state.settings.sidebarPanel) }" :style="{ '--sidebar-width': sidebarWidth ? `${sidebarWidth}px` : undefined }">
         <section id="sidebar-panel-servers" v-show="state.settings.sidebarPanel === 'servers'" class="servers-section" aria-label="服务器"><div class="section-heading"><span><Server :size="15"/>服务器</span><div class="sidebar-heading-actions"><button class="icon-button" title="新建连接" @click="editProfile()"><Plus :size="16"/></button><button class="icon-button" title="收起服务器面板" aria-label="收起服务器面板" @click="collapseSidebar"><X :size="15"/></button></div></div><ServerList/></section>
         <section ref="filesDropZone" id="sidebar-panel-files" :data-file-drop-target="fileReady ? '' : undefined" v-show="state.settings.sidebarPanel === 'files'" class="files-section" aria-label="远程文件" :class="{ 'nas-drop-active': uploadTarget }" @dragenter="dragOver" @dragover="dragOver" @dragleave="dragLeave" @drop.prevent="drop">
           <div class="section-heading"><span><FolderTree :size="15"/>远程文件</span>
@@ -543,6 +587,8 @@ function nativeDrop(event: Event): void {
               <button v-if="nasAvailable" class="nas-toggle" type="button" title="NAS 文件夹" aria-controls="nas-source-panel" :aria-expanded="nasOpen" @click="nasOpen = !nasOpen"><HardDrive :size="13"/>NAS</button>
               <button class="icon-button" type="button" title="跳转到当前终端目录" aria-label="跳转到当前终端目录" :disabled="!fileReady" @click="attempt(jumpToTerminalDirectory)"><LocateFixed :size="14"/></button>
               <button class="icon-button" title="刷新目录 (F5)" aria-label="刷新目录" :disabled="!fileReady" @click="active && attempt(() => refreshFileTree(active!))"><RefreshCw :size="14" :class="{ spin: active?.loading.size }"/></button>
+              <button class="icon-button" type="button" title="搜索当前文件夹" aria-label="搜索当前文件夹" :aria-pressed="searchOpen" :disabled="!fileReady" @click="searchOpen ? closeFolderSearch() : openFolderSearch()"><Search :size="14"/></button>
+              <button class="icon-button" type="button" title="文件夹书签" aria-label="文件夹书签" :aria-expanded="bookmarksOpen" :disabled="!fileReady" @click="bookmarksOpen = !bookmarksOpen"><Bookmark :size="14"/></button>
               <button class="icon-button" title="收起文件面板" aria-label="收起文件面板" @click="collapseSidebar"><X :size="15"/></button>
             </div>
           </div>
@@ -567,8 +613,20 @@ function nativeDrop(event: Event): void {
             </div>
             <button type="button" class="icon-button path-edit-btn" aria-label="编辑远程目录路径" title="手动输入路径" @click.stop="beginPathEdit"><Pencil :size="11"/></button>
           </div>
+          <div v-if="bookmarksOpen && active && fileReady" class="folder-bookmarks">
+            <button type="button" @click="toggleBookmark(active.directory)">{{ bookmarks.includes(active.directory) ? '移除当前目录书签' : '收藏当前目录' }}</button>
+            <ul v-if="bookmarks.length">
+              <li v-for="savedPath in bookmarks" :key="savedPath">
+                <button type="button" :title="savedPath" @click="attempt(() => navigate(savedPath))">{{ savedPath }}</button>
+                <button type="button" class="icon-button" :aria-label="`移除书签 ${savedPath}`" @click="toggleBookmark(savedPath)"><X :size="12"/></button>
+              </li>
+            </ul>
+          </div>
+          <form v-if="searchOpen && fileReady" class="path-input" role="search" @submit.prevent>
+            <input ref="searchField" v-model="searchText" type="search" placeholder="按名称筛选当前文件夹" aria-label="按名称搜索当前文件夹" autocomplete="off" @keydown.esc.stop.prevent="closeFolderSearch">
+          </form>
           <p v-if="followDirectory && fileReady" class="follow-status">{{ active?.terminalDirectory ? '正在跟随终端目录' : '等待 Shell 报告当前目录（OSC 7）' }}</p>
-          <div class="tree-scroll" tabindex="0" aria-label="远程文件列表" @keydown="fileShortcut"><FileTree v-if="active && active.tree[active.directory]" :session="active" :path="active.directory" :nas-drop-target="uploadTarget?.path" :nas-drop-mode="nasDropMode" @context="showContext" @drag-to-nas="startNasDownload"/><div v-else class="side-empty">{{ active?.sftpError || (fileReady ? '正在读取目录…' : '连接后浏览远程文件。') }}</div></div>
+          <div class="tree-scroll" tabindex="0" aria-label="远程文件列表" @keydown="fileShortcut"><FileTree v-if="active && active.tree[active.directory]" :session="active" :path="active.directory" :search="folderQuery" :nas-drop-target="uploadTarget?.path" :nas-drop-mode="nasDropMode" @context="showContext" @drag-to-nas="startNasDownload"/><div v-else class="side-empty">{{ active?.sftpError || (fileReady ? '正在读取目录…' : '连接后浏览远程文件。') }}</div></div>
           <div v-if="active && !fileReady && active.tree[active.directory]" class="cached-note">连接已断开 · 显示上次目录记录</div>
           <div v-if="uploadTarget" class="nas-drop-status" :title="uploadTarget.label"><Upload :size="14"/><span>上传到 {{ uploadTarget.path }}</span></div>
           <div v-else-if="dragging" class="drop-overlay"><Upload :size="25"/>拖放文件或文件夹到当前目录</div>
@@ -579,6 +637,7 @@ function nativeDrop(event: Event): void {
         <LogsPanel v-if="!state.settings.sidebarCollapsed && state.settings.sidebarPanel === 'logs'" @close="collapseSidebar" />
         <ForwardsPanel v-if="!state.settings.sidebarCollapsed && state.settings.sidebarPanel === 'forwards'" @close="collapseSidebar" />
         <ResourcesPanel v-if="!state.settings.sidebarCollapsed && state.settings.sidebarPanel === 'resources'" @close="collapseSidebar" />
+        <ScreenPanel v-if="api.listScreen && !state.settings.sidebarCollapsed && state.settings.sidebarPanel === 'screen'" :key="active?.id" :session="active" @close="collapseSidebar" />
       </aside>
       <SidebarResize v-if="!state.settings.sidebarCollapsed" v-model="sidebarWidth" :side="state.settings.sidebarSide" @commit="width => attempt(() => setLayout({ sidebarWidth: width }))"/>
       <main class="main-workspace">
@@ -586,7 +645,7 @@ function nativeDrop(event: Event): void {
           <div class="document-tabs-strip">
             <button class="document-tab" :class="{ active: active.activeDocument === 'terminal' }" @click="active.activeDocument = 'terminal'"><Terminal :size="13"/>终端</button>
             <div v-for="doc in active.documents" v-show="!doc.detached" :key="doc.path" class="document-tab" :class="{ active: active.activeDocument === doc.path }" @contextmenu="openTabMenu($event, { kind: 'file', session: active!, doc })" @keydown="openTabMenu($event, { kind: 'file', session: active!, doc })">
-              <button aria-haspopup="menu" :class="{ 'preview-tab-draggable': !!api.openEditorWindow }" @pointerdown="startFileDrag($event, doc)" @click="!doc.detached && (active!.activeDocument = doc.path)"><Image v-if="doc.preview.kind === 'image'" :size="13"/><FileText v-else :size="13"/><span :title="doc.path">{{ doc.path.split('/').pop() }}</span><span v-if="doc.content !== doc.saved" class="amber" aria-label="未保存"> ●</span></button>
+              <button aria-haspopup="menu" :class="{ 'preview-tab-draggable': !!api.openEditorWindow }" @pointerdown="startFileDrag($event, doc)" @click="!doc.detached && (active!.activeDocument = doc.path)"><Image v-if="doc.preview.kind === 'image'" :size="13"/><Film v-else-if="doc.preview.kind === 'video'" :size="13"/><FileText v-else :size="13"/><span :title="doc.path">{{ doc.path.split('/').pop() }}</span><span v-if="doc.content !== doc.saved" class="amber" aria-label="未保存"> ●</span></button>
               <button class="tab-close" aria-label="关闭文件" @click="closeDocument(active!, doc)"><X :size="12"/></button>
             </div>
           </div>
@@ -628,7 +687,7 @@ function nativeDrop(event: Event): void {
           </section>
           <TerminalSplitDivider v-if="shownSplit" :direction="shownSplit.direction" :ratio="splitRatio" @resize="setSplitRatio"/>
           <div v-if="state.fileBusy" class="file-loading"><LoaderCircle class="spin" :size="17"/>读取远程文件…</div>
-          <TerminalSplitDrop v-if="splitDragSource" :source="splitDragSource" :active="active" :shown="shownSplit" :target="splitDragTarget"/>
+          <TerminalSplitDrop v-if="splitDragSource?.phase === 'connected' && !tabDrop" :source="splitDragSource" :active="active" :shown="shownSplit" :target="splitDragTarget"/>
         </div>
         <TransferPanel />
       </main>
@@ -637,7 +696,7 @@ function nativeDrop(event: Event): void {
     <footer class="statusbar">
       <span class="status-session"><span v-if="active" class="connection-dot" :data-phase="active.phase" aria-hidden="true"></span>{{ active ? active.name + ' · ' + phaseLabels[active.phase] : '就绪' }}</span>
       <span v-if="active?.directory" class="status-dir mono" :title="active.directory">{{ active.directory }}</span>
-      <span v-if="currentDocument">{{ currentDocument.preview.kind === 'text' ? currentDocument.preview.encoding || 'UTF-8' : '图片预览' }}<template v-if="currentDocument.content !== currentDocument.saved"> · <span class="amber">未保存</span></template></span>
+      <span v-if="currentDocument">{{ currentDocument.preview.kind === 'text' ? currentDocument.preview.encoding || 'UTF-8' : currentDocument.preview.kind === 'video' ? '视频预览' : '图片预览' }}<template v-if="currentDocument.content !== currentDocument.saved"> · <span class="amber">未保存</span></template></span>
       <span class="status-right">
         <button type="button" class="status-transfer-pill" :class="activeTransfers.length ? 'active' : ''" :aria-expanded="state.transferOpen" title="展开或收起传输任务" @click="state.transferOpen = !state.transferOpen">
           <Upload :size="12" aria-hidden="true"/>
@@ -659,6 +718,7 @@ function nativeDrop(event: Event): void {
     <AuthChallengeDialog />
     <FtpDialog v-if="ftpDialogOpen" @close="ftpDialogOpen = false" />
     <EnvironmentDialog v-if="environmentSession" :session="environmentSession" @close="environmentSession = undefined" />
+    <RemoteCopyDialog v-if="remoteCopy" :session="remoteCopy.session" :paths="remoteCopy.paths" @close="remoteCopy = undefined" />
     <FileSyncDialog v-if="syncTarget" :session="syncTarget.session" :directory="syncTarget.directory" @close="syncTarget = null" />
     <ConfirmationDialog v-if="pendingConfirmation" :request="pendingConfirmation" @resolve="resolveConfirmation" />
     <SettingsDialog v-if="settingsDialogOpen" @close="settingsDialogOpen = false">
@@ -682,6 +742,8 @@ function nativeDrop(event: Event): void {
       <button v-if="api.nativeDragDownload !== false && (menu.entry.type === 'file' || menu.entry.type === 'directory' && api.prepareDragDirectory)" :disabled="!fileReady" @click="attempt(() => fileAction('drag'))"><Download :size="14"/>准备拖出下载</button>
       <button v-if="menu.entry.type === 'file'" :disabled="!fileReady" @click="attempt(() => fileAction('log'))"><FileText :size="14"/>在日志面板打开</button>
       <button v-if="menu.entry.type !== 'link'" :disabled="!fileReady || menu.entry.type === 'directory' && !api.downloadDirectory" @click="attempt(() => fileAction('download'))"><Download :size="14"/>{{ menu.entry.type === 'directory' ? '下载整个文件夹' : '下载文件' }}</button>
+      <button v-if="menu.entry.type === 'directory'" :disabled="!fileReady" @click="attempt(() => fileAction('bookmark'))"><Bookmark :size="14"/>{{ bookmarks.includes(menu.entry.path) ? '移除文件夹书签' : '添加文件夹书签' }}</button>
+      <button v-if="api.copyRemote && menu.entry.type !== 'link'" :disabled="!fileReady" @click="attempt(() => fileAction('remote-copy'))"><Server :size="14"/>传输到服务器…</button>
       <button @click="attempt(() => fileAction('copy'))"><Copy :size="14"/>复制远程路径</button><hr>
       <button :disabled="!fileReady" @click="attempt(() => fileAction('rename'))"><Pencil :size="14"/>重命名 (F2)</button>
       <button class="danger" :disabled="!fileReady" @click="attempt(() => fileAction('delete'))"><Trash2 :size="14"/>{{ menu.entry.type === 'link' ? '删除链接' : menu.entry.type === 'directory' ? '删除空文件夹' : '删除文件' }}</button>
@@ -691,6 +753,10 @@ function nativeDrop(event: Event): void {
 </template>
 
 <style scoped>
+.folder-bookmarks { padding: 6px; }
+.folder-bookmarks ul { list-style: none; margin: 4px 0 0; padding: 0; max-height: 150px; overflow: auto; }
+.folder-bookmarks li { display: flex; }
+.folder-bookmarks li button:first-child { flex: 1; display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
 .startup-leave-active { transition: opacity 140ms ease-out; pointer-events: none; }
 .startup-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .startup-leave-active { transition: none; } }
@@ -710,6 +776,8 @@ function nativeDrop(event: Event): void {
 .session-select:focus-visible, .session-tab .tab-close:focus-visible { outline-offset: -2px; }
 .session-select.session-draggable { cursor: grab; user-select: none; touch-action: none; }
 .session-select.session-dragging { cursor: grabbing; opacity: .62; }
+.session-tab.sort-before { box-shadow: inset 2px 0 var(--blue); }
+.session-tab.sort-after { box-shadow: inset -2px 0 var(--blue); }
 .session-tab-actions { flex-shrink: 0; display: flex; align-items: center; gap: 4px; padding-left: 6px; border-left: 1px solid var(--border); }
 .session-tab-actions .new-session { margin: 0; }
 .session-picker { min-height: 26px; max-width: 152px; padding: 2px 7px; font-size: 11.5px; text-overflow: ellipsis; }

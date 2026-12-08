@@ -229,20 +229,43 @@ func execBounded(ctx context.Context, client *ssh.Client, command string, limit 
 
 func (t *Tools) GPUStatus(id string) (GpuSnapshot, error) {
 	value, err := t.query(id, "gpu", func(ctx context.Context, client *ssh.Client) (any, error) {
-		output, diagnostic, err := execBounded(ctx, client, GPUCommand, 256*1024)
-		if err != nil {
-			return nil, fmt.Errorf("显卡状态采集失败：%s%s", sshMessage(err), diagnosticSuffix(diagnostic))
-		}
-		devices, err := ParseGPU(output)
+		first, err := queryGPU(ctx, client)
 		if err != nil {
 			return nil, err
 		}
-		return GpuSnapshot{Devices: devices, CollectedAt: time.Now().UnixMilli(), Warning: clipText(strings.TrimSpace(diagnostic), 4000)}, nil
+		for _, device := range first.Devices {
+			if device.Utilization == nil || *device.Utilization == 0 {
+				continue
+			}
+			// NVML reports activity over a recent window of up to one second.
+			// Read a fresh window before displaying a transient or stale load.
+			timer := time.NewTimer(time.Second)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-timer.C:
+				return queryGPU(ctx, client)
+			}
+		}
+		return first, nil
 	})
 	if err != nil {
 		return GpuSnapshot{}, err
 	}
 	return value.(GpuSnapshot), nil
+}
+
+func queryGPU(ctx context.Context, client *ssh.Client) (GpuSnapshot, error) {
+	output, diagnostic, err := execBounded(ctx, client, GPUCommand, 256*1024)
+	if err != nil {
+		return GpuSnapshot{}, fmt.Errorf("显卡状态采集失败：%s%s", sshMessage(err), diagnosticSuffix(diagnostic))
+	}
+	devices, err := ParseGPU(output)
+	if err != nil {
+		return GpuSnapshot{}, err
+	}
+	return GpuSnapshot{Devices: devices, CollectedAt: time.Now().UnixMilli(), Warning: clipText(strings.TrimSpace(diagnostic), 4000)}, nil
 }
 
 func (t *Tools) ResourceStatus(id string) (ResourceSnapshot, error) {

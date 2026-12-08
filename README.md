@@ -32,15 +32,15 @@
 
 ## 下载
 
-**1.0.0 正式版**支持拖出与收回文件预览、离线 Markdown 数学公式、交互网页和两套启动动画。可从下表下载安装包，或查看[正式版说明](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/tag/v1.0.0)。
+**1.1.0 正式版**新增短 MP4 播放、当前文件夹搜索、文件大小显示和书签，支持跨服务器传输文件夹，并改进 GPU 负载采样。可从下表下载安装包，或查看[正式版说明](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/tag/v1.1.0)。
 
-| 平台 | 1.0.0 正式版 | 运行方式 |
+| 平台 | 1.1.0 正式版 | 运行方式 |
 | --- | --- | --- |
-| Windows x64 | [Meridian-Deck-1.0.0-x64.exe](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/download/v1.0.0/Meridian-Deck-1.0.0-x64.exe) | 双击运行便携 EXE，需安装 [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/) |
-| macOS（Apple Silicon） | [Meridian-Deck-1.0.0-macos-arm64.zip](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/download/v1.0.0/Meridian-Deck-1.0.0-macos-arm64.zip) | 解压后打开 `Meridian Deck.app` |
-| Linux x64 | [Meridian-Deck-1.0.0-linux-x64.tar.gz](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/download/v1.0.0/Meridian-Deck-1.0.0-linux-x64.tar.gz) | 解压后在包内目录运行 `./Meridian-Deck`，需要 GTK 4 和 WebKitGTK 6.0 |
+| Windows x64 | [Meridian-Deck-1.1.0-x64.exe](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/download/v1.1.0/Meridian-Deck-1.1.0-x64.exe) | 双击运行便携 EXE，需安装 [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| macOS（Apple Silicon） | [Meridian-Deck-1.1.0-macos-arm64.zip](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/download/v1.1.0/Meridian-Deck-1.1.0-macos-arm64.zip) | 解压后打开 `Meridian Deck.app` |
+| Linux x64 | [Meridian-Deck-1.1.0-linux-x64.tar.gz](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/download/v1.1.0/Meridian-Deck-1.1.0-linux-x64.tar.gz) | 解压后在包内目录运行 `./Meridian-Deck`，需要 GTK 4 和 WebKitGTK 6.0 |
 
-在「帮助 → 检查更新」可直接查看[公开仓库的最新正式版](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/latest)。旧版用户可从上表手动下载本次重新构建的 v1.0.0。
+在「帮助 → 检查更新」可直接查看[公开仓库的最新正式版](https://github.com/LisonZhang0623/Meridian-Deck-Official/releases/latest)。在 GitHub Release 发布后可从上表下载 v1.1.0。
 
 ## 快速开始
 
@@ -50,9 +50,9 @@
 
 ## 主要功能
 
-- **SSH 终端**支持多标签、左右与上下分屏、输出查找和断线重连。可按名称接回远程 tmux 会话，通过 OSC 7 让文件树跟随终端目录。首次连接会检查目录上报。在 Bash / Zsh 的空白提示符一键配置后，当前终端即可跟随 `cd` 切换目录。
-- **连接管理**支持分组、标签和最近连接，可使用密码、私钥、SSH Agent 或交互认证，并配置多跳跳板和 SOCKS5 代理。
-- **远程文件**支持 SFTP 拖拽上传、文件夹传输、暂停续传、目录对比和单向同步。可与系统已连接的 NAS 目录互传，也可使用独立的 FTP／显式 FTPS 面板。
+- **SSH 终端**支持多标签拖动排序、左右与上下分屏、输出查找和断线重连。可按名称接回远程 tmux 会话，在右侧面板创建、查看、恢复和终止 GNU Screen 会话，并通过 OSC 7 让文件树跟随终端目录。首次连接会检查目录上报。在 Bash / Zsh 的空白提示符一键配置后，当前终端即可跟随 `cd` 切换目录。
+- **连接管理**支持分组、组内拖动排序、标签和最近连接，可使用密码、私钥、SSH Agent 或交互认证，并配置多跳跳板和 SOCKS5 代理。
+- **远程文件**支持 SFTP 拖拽上传、文件夹传输、暂停续传、目录对比和单向同步。可与系统已连接的 NAS 目录互传，也可使用独立的 FTP／显式 FTPS 面板。跨服务器的文件和文件夹优先直传，无法建立直连时经本机转发。文件面板支持当前文件夹搜索、书签和大小显示。
 - **编辑和预览**支持远程文本编辑、语法高亮和保存冲突检测。可分页查看大文本，分栏阅读带公式的 Markdown，运行 HTML 动画，查看 CSV／TSV 表格或对比两张图片。预览标签可拖出为独立窗口，再拖回工作台。
 - **监控和日志**支持通过 `nvidia-smi` 查看 GPU 利用率、显存、温度和功耗，查看 Linux 的 CPU、内存、磁盘及网络状态，以及实时追踪远程日志。
 - **命令和隧道**支持带参数的常用命令收藏，以及本地 TCP、远程 TCP、动态 SOCKS5、反向 SOCKS5 和本机 HTTP 代理共享。服务器配置和界面偏好可导入或导出为 JSON。
@@ -71,7 +71,7 @@ npm test
 npm run build
 ```
 
-桌面包生成在 `release/1.0.0/`。运行 `npm run dev` 可从源码启动。SSH 和 SFTP 集成测试在本机回环地址运行，测试会临时生成账号和密钥。
+桌面包生成在 `release/1.1.0/`。运行 `npm run dev` 可从源码启动。SSH 和 SFTP 集成测试在本机回环地址运行，测试会临时生成账号和密钥。
 
 应用从 `main.go` 启动，Go 服务位于 `internal/`，Vue 界面位于 `src/renderer/`。旧 Electron 代码参与回归测试。构建参数和依赖版本见 `scripts/build.mjs`、`go.mod` 和 `package-lock.json`。
 

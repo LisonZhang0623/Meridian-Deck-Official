@@ -18,6 +18,7 @@ import (
 
 type transferJob struct {
 	transfer            Transfer
+	peer                *remoteCopySource
 	localPath, identity string
 	resumeIdentity      string
 	ctx                 context.Context
@@ -117,13 +118,17 @@ func (t *Transfers) enqueue(id, direction, purpose string, specs []transferSpec)
 		ctx, cancel := context.WithCancel(context.Background())
 		jobs = append(jobs, &transferJob{transfer: Transfer{ID: NewID(), SessionID: id, Name: name, Direction: direction, RemotePath: spec.remotePath, Purpose: purpose, DragRoot: spec.dragRoot, Status: "queued"}, localPath: filepath.Clean(spec.localPath), identity: identity, resumeIdentity: resumeIdentity, guard: spec.guard, nasSource: spec.nasSource, ctx: ctx, cancel: cancel, outcome: &transferOutcome{done: make(chan struct{})}})
 	}
+	return jobs, t.queue(jobs)
+}
+
+func (t *Transfers) queue(jobs []*transferJob) error {
 	t.mu.Lock()
 	if t.closed {
 		t.mu.Unlock()
 		for _, job := range jobs {
 			job.cancel()
 		}
-		return nil, errors.New("传输队列已关闭")
+		return errors.New("传输队列已关闭")
 	}
 	for _, job := range jobs {
 		t.jobs[job.transfer.ID] = job
@@ -134,7 +139,7 @@ func (t *Transfers) enqueue(id, direction, purpose string, specs []transferSpec)
 		t.publish(job)
 	}
 	t.pump()
-	return jobs, nil
+	return nil
 }
 
 func (t *Transfers) Upload(id, directory string, localPaths []string) error {
@@ -294,6 +299,7 @@ func (t *Transfers) retry(id, sessionID string) error {
 	}
 	job.transfer.Speed = 0
 	job.transfer.Error = ""
+	job.transfer.Route = ""
 	job.transfer.Status = "queued"
 	t.mu.Unlock()
 	t.publish(job)
@@ -343,9 +349,8 @@ func (t *Transfers) assertJob(job *transferJob) error {
 	return nil
 }
 
-func (t *Transfers) openChannel(job *transferJob) (*sftp.Client, func(), error) {
-	ctx := job.ctx
-	client, err := t.conns.Client(job.transfer.SessionID)
+func (t *Transfers) openChannel(ctx context.Context, id string) (*sftp.Client, func(), error) {
+	client, err := t.conns.Client(id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -403,6 +408,7 @@ type transferMeter struct {
 	start, last   time.Time
 	digest        hash.Hash
 	checkpoint    []byte
+	report        func(int64, float64, bool)
 }
 
 func (m *transferMeter) Write(p []byte) (int, error) {
@@ -424,7 +430,12 @@ func (m *transferMeter) Write(p []byte) (int, error) {
 	if publish {
 		m.last = now
 	}
-	m.t.update(m.job, m.size, m.n, float64(m.n-m.base)/elapsed, publish)
+	speed := float64(m.n-m.base) / elapsed
+	if m.report != nil {
+		m.report(m.n, speed, publish)
+	} else {
+		m.t.update(m.job, m.size, m.n, speed, publish)
+	}
 	return len(p), nil
 }
 
@@ -457,12 +468,16 @@ func (t *Transfers) run(job *transferJob) {
 	if err = t.assertJob(job); err != nil {
 		return
 	}
-	c, release, openErr := t.openChannel(job)
+	c, release, openErr := t.openChannel(job.ctx, job.transfer.SessionID)
 	if openErr != nil {
 		err = openErr
 		return
 	}
 	defer release()
+	if job.peer != nil {
+		err = t.copyRemote(job, c)
+		return
+	}
 	if err = job.checkRemoteGuard(c); err != nil {
 		return
 	}

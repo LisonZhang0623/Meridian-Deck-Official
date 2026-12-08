@@ -513,6 +513,33 @@ describe('terminal tab drag split', () => {
     } finally { scope.stop() }
   })
 
+  it('moves a disconnected tab within the strip and preserves the active session', async () => {
+    const first = (await connect(profile, {}))!
+    const second = (await connect(profile, {}))!
+    first.phase = 'disconnected'
+    second.phase = 'connected'
+    const scope = effectScope()
+    const { workspace, pointer } = pointerFixture(second.id)
+    const strip = {
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 45 }),
+      querySelectorAll: () => [first, second].map((session, i) => ({
+        dataset: { sortTab: session.id },
+        getBoundingClientRect: () => ({ left: i * 100, right: (i + 1) * 100, width: 100 }),
+      })),
+    } as unknown as HTMLElement
+    try {
+      const layout = scope.run(() => useTerminalLayout(() => workspace, () => strip))!
+      layout.startSplitDrag(pointer(), first)
+      layout.moveSplitDrag(pointer(185, 15))
+      expect(layout.tabDrop.value).toEqual({ id: second.id, after: true })
+      layout.finishSplitDrag(pointer(185, 15, 0))
+      expect(state.sessions).toEqual([second, first])
+      expect(state.activeId).toBe(second.id)
+      expect(layout.shown.value).toBeNull()
+      expect(layout.consumeSplitDragClick(tabClick())).toBe(true)
+    } finally { scope.stop() }
+  })
+
   it('reorders or replaces a visible split and rejects unrelated or disconnected targets', async () => {
     const first = (await connect(profile, {}))!
     const second = (await connect(profile, {}))!

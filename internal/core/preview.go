@@ -13,6 +13,7 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"io"
+	"path"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -169,6 +170,16 @@ func (f *Files) readPreview(id, remote string, offset int64, expectedVersion str
 		return Preview{}, err
 	}
 	result := Preview{Path: remote, Size: info.Size(), Modified: info.ModTime().UnixMilli()}
+	if strings.EqualFold(path.Ext(remote), ".mp4") && offset == 0 && expectedVersion == "" {
+		if err := inspectMP4(r, result.Size); err != nil {
+			return Preview{}, err
+		}
+		if err := verifyPreviewFile(c, remote, result.Size, result.Modified); err != nil {
+			return Preview{}, err
+		}
+		result.Kind, result.Mime, result.Version = "video", "video/mp4", videoVersion(result.Size, result.Modified)
+		return result, nil
+	}
 	mime := imageMIME(sample)
 	if mime == "" && info.Size() > TextLimit {
 		result, err = readLargeTextPage(r, result, sample, offset, expectedVersion)

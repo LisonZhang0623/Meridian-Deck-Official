@@ -353,6 +353,53 @@ func (s *Store) List() []Profile {
 	}
 	return result
 }
+
+// MoveProfile persists the position without changing the profile or its credentials.
+func (s *Store) MoveProfile(id, target string, after bool) error {
+	if id == target || ValidateID(id) != nil || ValidateID(target) != nil {
+		return errors.New("无效的排序位置")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	from, to := -1, -1
+	for i, profile := range s.data.Profiles {
+		if profile.ID == id {
+			from = i
+		}
+		if profile.ID == target {
+			to = i
+		}
+	}
+	if from < 0 || to < 0 {
+		return errors.New("服务器列表已变化，请重新排序")
+	}
+	if s.data.Profiles[from].Group != s.data.Profiles[to].Group {
+		return errors.New("请在同一分组内调整服务器顺序")
+	}
+	if after {
+		to++
+	}
+	if from < to {
+		to--
+	}
+	if to == from {
+		return nil
+	}
+	next := cloneData(s.data)
+	moved := next.Profiles[from]
+	if from < to {
+		copy(next.Profiles[from:to], next.Profiles[from+1:to+1])
+	} else {
+		copy(next.Profiles[to+1:from+1], next.Profiles[to:from])
+	}
+	next.Profiles[to] = moved
+	if err := s.persist(next); err != nil {
+		return err
+	}
+	s.data = next
+	return nil
+}
+
 func (s *Store) Get(id string) (Profile, error) {
 	if err := ValidateID(id); err != nil {
 		return Profile{}, err

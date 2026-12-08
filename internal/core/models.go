@@ -54,6 +54,7 @@ type Settings struct {
 	StartupAnimation      string `json:"startupAnimation"`
 	WindowCloseAction     string `json:"windowCloseAction"`
 	CheckUpdatesOnStartup bool   `json:"checkUpdatesOnStartup"`
+	ShowFileSizes         bool   `json:"showFileSizes"`
 }
 
 const (
@@ -105,6 +106,7 @@ type Transfer struct {
 	Direction   string  `json:"direction"`
 	RemotePath  string  `json:"remotePath"`
 	Purpose     string  `json:"purpose,omitempty"`
+	Route       string  `json:"route,omitempty"`
 	DragRoot    string  `json:"dragRoot,omitempty"`
 	Size        int64   `json:"size"`
 	Transferred int64   `json:"transferred"`

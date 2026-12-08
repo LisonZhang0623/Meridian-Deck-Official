@@ -71,7 +71,7 @@ export function settings(value: Settings): Settings {
   const sidebarWidth = value.sidebarWidth === undefined ? 0 : value.sidebarWidth
   if (!Number.isInteger(sidebarWidth) || sidebarWidth !== 0 && (sidebarWidth < MIN_SIDEBAR_WIDTH || sidebarWidth > MAX_SIDEBAR_WIDTH)) throw new Error('侧栏宽度必须是 236–640 的整数，或使用自动宽度')
   const sidebarPanel = value.sidebarPanel === undefined ? 'servers' : value.sidebarPanel
-  if (!['servers', 'files', 'gpu', 'commands', 'logs', 'forwards', 'resources'].includes(sidebarPanel)) throw new Error('无效的侧栏面板')
+  if (!['servers', 'files', 'gpu', 'commands', 'logs', 'forwards', 'resources', 'screen'].includes(sidebarPanel)) throw new Error('无效的侧栏面板')
   const gpuRefreshSeconds = value.gpuRefreshSeconds === undefined ? DEFAULT_GPU_REFRESH_SECONDS : value.gpuRefreshSeconds
   if (!Number.isInteger(gpuRefreshSeconds) || gpuRefreshSeconds < MIN_GPU_REFRESH_SECONDS || gpuRefreshSeconds > MAX_GPU_REFRESH_SECONDS) throw new Error('显卡刷新间隔必须是 1–3600 的整数秒')
   const startupAnimation = value.startupAnimation === undefined ? 'echo' : value.startupAnimation
@@ -80,6 +80,6 @@ export function settings(value: Settings): Settings {
   if (!['ask', 'tray', 'quit'].includes(windowCloseAction)) throw new Error('无效的关闭窗口设置')
   // Older versions used a combined sidebar. Introduce the new rail on the right once.
   const sidebarSide = value.sidebarPanel === undefined ? 'right' : value.sidebarSide
-  return { sidebarSide, sidebarCollapsed: !!value.sidebarCollapsed, sidebarPanel, sidebarWidth, theme: value.theme, terminalFontSize, editorFontSize, uiZoom, gpuRefreshSeconds, startupAnimation, windowCloseAction, checkUpdatesOnStartup: value.checkUpdatesOnStartup === true }
+  return { sidebarSide, sidebarCollapsed: !!value.sidebarCollapsed, sidebarPanel, sidebarWidth, theme: value.theme, terminalFontSize, editorFontSize, uiZoom, gpuRefreshSeconds, startupAnimation, windowCloseAction, showFileSizes: value.showFileSizes === true, checkUpdatesOnStartup: value.checkUpdatesOnStartup === true }
 }
 export function shellQuote(value: string): string { return "'" + value.replace(/'/g, "'\\''") + "'" }

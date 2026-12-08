@@ -13,7 +13,7 @@ export function useOsc7Setup(settingsOpen: Ref<boolean>) {
   const supported = !!window.sshTool.checkOsc7 && !!window.sshTool.configureOsc7 && !!window.sshTool.prepareOsc7
   const connected = computed(() => active.value?.phase === 'connected' ? active.value : undefined)
   const reporting = computed(() => !!connected.value?.terminalDirectory)
-  const eligible = computed(() => !!connected.value && !connected.value.tmuxName && !connected.value.sftpError)
+  const eligible = computed(() => !!connected.value && !connected.value.tmuxName && !connected.value.screenId && !connected.value.sftpError)
   const installing = computed(() => !!connected.value && writing.value === connected.value.id)
   const canConfigure = computed(() => eligible.value && !reporting.value && !!info.value?.path && !info.value.configured)
   const canEnable = computed(() => eligible.value && !reporting.value && !!info.value?.configured)
@@ -26,7 +26,7 @@ export function useOsc7Setup(settingsOpen: Ref<boolean>) {
   const status = computed(() => {
     if (!connected.value) return '连接 SSH 服务器后可配置。'
     if (reporting.value) return '当前终端已在报告目录。'
-    if (connected.value.tmuxName) return '请在普通 SSH 终端中配置登录 Shell。'
+    if (connected.value.tmuxName || connected.value.screenId) return '请在普通 SSH 终端中配置登录 Shell。'
     if (connected.value.sftpError) return '配置需要可用的 SFTP 连接。'
     if (installing.value) return '正在保存远端配置…'
     if (checking.value) return '正在检查远端 Shell…'

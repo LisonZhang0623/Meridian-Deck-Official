@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { nextTick } from 'vue'
-import { Server, FolderTree, Cpu, SquareTerminal, FileClock, Cable, Activity, Sun, Moon, Settings } from '@lucide/vue'
+import { Server, FolderTree, Cpu, SquareTerminal, PanelsTopLeft, FileClock, Cable, Activity, Sun, Moon, Settings } from '@lucide/vue'
 import { state, setLayout, attempt } from '../workbench'
 import type { SidebarPanel } from '../../../shared/types'
 
@@ -10,7 +10,8 @@ const emit = defineEmits<{ openSettings: [] }>()
 const corePanels = [
   { id: 'servers' as const, label: '服务器', icon: Server },
   { id: 'files' as const, label: '文件', icon: FolderTree },
-  { id: 'commands' as const, label: '命令', icon: SquareTerminal }
+  { id: 'commands' as const, label: '命令', icon: SquareTerminal },
+  ...(window.sshTool.listScreen ? [{ id: 'screen' as const, label: 'Screen', icon: PanelsTopLeft }] : [])
 ]
 
 const opsPanels = [

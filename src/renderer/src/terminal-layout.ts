@@ -21,13 +21,14 @@ export function terminalSplitEdge(bounds: Pick<DOMRect, 'left' | 'top' | 'width'
   return nearest === y ? 'top' : 'bottom'
 }
 
-export function useTerminalLayout(workspace: () => HTMLElement | undefined = () => undefined) {
+export function useTerminalLayout(workspace: () => HTMLElement | undefined = () => undefined, strip: () => HTMLElement | undefined = () => undefined) {
   const followDirectory = ref(false)
   const split = ref<{ first: Workspace; second: Workspace; direction: SplitDirection } | null>(null)
   const splitChoice = ref<{ source: Workspace; direction: SplitDirection } | null>(null)
   const splitDragSource = ref<Workspace | null>(null)
   const splitDragTarget = ref<TerminalSplitDestination>()
-  let pointer: { id: number; source: HTMLElement; session: Workspace; sessionId: string; x: number; y: number } | undefined
+  const tabDrop = ref<{ id: string; after: boolean }>()
+  let pointer: { id: number; source: HTMLElement; session: Workspace; sessionId: string; phase: Workspace['phase']; x: number; y: number } | undefined
   let suppressTabClick = false
   let suppressTabDoubleClick = false
   const splitRatio = ref(50)
@@ -89,9 +90,9 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
   function startSplitDrag(event: PointerEvent, session: Workspace): void {
     if (!event.isPrimary || event.button !== 0 || pointer) return
     suppressTabClick = false
-    if (session.phase !== 'connected' || !state.sessions.includes(session) || splitBusy.value) return
+    if (!state.sessions.includes(session) || splitBusy.value) return
     const source = event.currentTarget as HTMLElement
-    pointer = { id: event.pointerId, source, session, sessionId: session.id, x: event.clientX, y: event.clientY }
+    pointer = { id: event.pointerId, source, session, sessionId: session.id, phase: session.phase, x: event.clientX, y: event.clientY }
     source.setPointerCapture(event.pointerId)
     source.ownerDocument.defaultView?.addEventListener('keydown', cancelOnEscape, true)
     source.ownerDocument.defaultView?.addEventListener('blur', endSplitDrag)
@@ -102,6 +103,7 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
     pointer = undefined
     splitDragSource.value = null
     splitDragTarget.value = undefined
+    tabDrop.value = undefined
     if (!previous) return
     const { source, id } = previous
     source.ownerDocument.defaultView?.removeEventListener('keydown', cancelOnEscape, true)
@@ -117,7 +119,7 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
   }
 
   function destinationAt(x: number, y: number): TerminalSplitDestination | undefined {
-    if (!pointer) return
+    if (!pointer || pointer.session.phase !== 'connected') return
     const layout = shown.value
     const anchors = layout ? [layout.first, layout.second] : [active.value?.id]
     for (const pane of workspace()?.querySelectorAll<HTMLElement>('[data-terminal-session]') ?? []) {
@@ -130,17 +132,53 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
     }
   }
 
+  function tabDestination(x: number, y: number): { id: string; after: boolean } | undefined {
+    const element = strip()
+    if (!element || !pointer) return
+    const rect = element.getBoundingClientRect()
+    if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return
+    const tabs = Array.from(element.querySelectorAll<HTMLElement>('[data-sort-tab]'))
+    const target = tabs.find(tab => x < tab.getBoundingClientRect().right) ?? tabs.at(-1)
+    const id = target?.dataset.sortTab
+    if (!target || !id || id === pointer.sessionId) return
+    const bounds = target.getBoundingClientRect()
+    return { id, after: x > bounds.left + bounds.width / 2 }
+  }
+
+  function moveTab(session: Workspace, target: Workspace, after: boolean): void {
+    const from = state.sessions.indexOf(session)
+    let to = state.sessions.indexOf(target)
+    if (from < 0 || to < 0 || from === to) return
+    if (after) to++
+    if (from < to) to--
+    if (from === to) return
+    const order = [...state.sessions]
+    order.splice(from, 1)
+    order.splice(to, 0, session)
+    state.sessions = order
+  }
+
   function moveSplitDrag(event: PointerEvent): void {
     if (pointer?.id !== event.pointerId) return
     if (!(event.buttons & 1)) { endSplitDrag(); return }
     if (!activateSplitDrag(event)) return
     event.preventDefault()
-    splitDragTarget.value = destinationAt(event.clientX, event.clientY)
+    tabDrop.value = tabDestination(event.clientX, event.clientY)
+    splitDragTarget.value = tabDrop.value ? undefined : destinationAt(event.clientX, event.clientY)
   }
 
   function finishSplitDrag(event: PointerEvent): void {
     if (pointer?.id !== event.pointerId) return
-    const target = activateSplitDrag(event) && destinationAt(event.clientX, event.clientY)
+    if (!activateSplitDrag(event)) { endSplitDrag(); return }
+    const position = tabDestination(event.clientX, event.clientY)
+    if (position) {
+      const session = pointer.session
+      const target = state.sessions.find(tab => tab.id === position.id)
+      endSplitDrag()
+      if (target) moveTab(session, target, position.after)
+      return
+    }
+    const target = destinationAt(event.clientX, event.clientY)
     if (target) dropSplit(target.anchorId, target.edge)
     else endSplitDrag()
   }
@@ -152,7 +190,7 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
     const { session, sessionId } = pointer
     suppressTabClick = true
     suppressTabDoubleClick = true
-    if (session.id !== sessionId || session.phase !== 'connected' || !state.sessions.includes(session)) {
+    if (session.id !== sessionId || session.phase !== pointer.phase || !state.sessions.includes(session)) {
       endSplitDrag()
       return false
     }
@@ -206,7 +244,7 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
 
   watch(() => {
     const dragged = splitDragSource.value
-    return dragged && state.sessions.includes(dragged) && dragged.phase === 'connected' ? dragged.id : null
+    return dragged && state.sessions.includes(dragged) && dragged.phase === pointer?.phase ? dragged.id : null
   }, (id, previousId) => {
     if (previousId && id !== previousId) endSplitDrag()
   }, { flush: 'sync' })
@@ -222,5 +260,5 @@ export function useTerminalLayout(workspace: () => HTMLElement | undefined = () 
     } catch { /* The terminal can report a directory unavailable through SFTP. */ }
   })
 
-  return { followDirectory, split, shown, openSplit, inSplit, focusPane, splitChoice, splitTargets, canCreateSplit, splitBusy, closeSplitChoice, confirmSplit, splitRatio, setSplitRatio, splitDragSource, splitDragTarget, startSplitDrag, moveSplitDrag, finishSplitDrag, cancelSplitDrag, consumeSplitDragClick }
+  return { followDirectory, split, shown, openSplit, inSplit, focusPane, splitChoice, splitTargets, canCreateSplit, splitBusy, closeSplitChoice, confirmSplit, splitRatio, setSplitRatio, tabDrop, moveTab, splitDragSource, splitDragTarget, startSplitDrag, moveSplitDrag, finishSplitDrag, cancelSplitDrag, consumeSplitDragClick }
 }

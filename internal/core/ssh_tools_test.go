@@ -142,6 +142,9 @@ func sshTestNewSigner(t *testing.T) ssh.Signer {
 
 type sshToolsFixture struct {
 	loginShell      string
+	execCommand     func(ssh.Channel, string) bool
+	diskSFTP        bool
+	sftpBytes       atomic.Int64
 	listener        net.Listener
 	signer          *sshTestSigner
 	handlers        sftp.Handlers
@@ -293,6 +296,24 @@ func (f *sshToolsFixture) forward(next ssh.NewChannel) {
 	<-done
 	<-done
 }
+
+type countedSFTPChannel struct {
+	ssh.Channel
+	bytes *atomic.Int64
+}
+
+func (c countedSFTPChannel) Read(p []byte) (int, error) {
+	n, err := c.Channel.Read(p)
+	c.bytes.Add(int64(n))
+	return n, err
+}
+
+func (c countedSFTPChannel) Write(p []byte) (int, error) {
+	n, err := c.Channel.Write(p)
+	c.bytes.Add(int64(n))
+	return n, err
+}
+
 func (f *sshToolsFixture) session(channel ssh.Channel, requests <-chan *ssh.Request) {
 	defer channel.Close()
 	done := make(chan struct{})
@@ -309,6 +330,14 @@ func (f *sshToolsFixture) session(channel ssh.Channel, requests <-chan *ssh.Requ
 				continue
 			}
 			_ = request.Reply(true, nil)
+			if f.diskSFTP {
+				server, err := sftp.NewServer(countedSFTPChannel{channel, &f.sftpBytes})
+				if err == nil {
+					_ = server.Serve()
+					_ = server.Close()
+				}
+				return
+			}
 			server := sftp.NewRequestServer(channel, f.handlers)
 			_ = server.Serve()
 			_ = server.Close()
@@ -321,6 +350,9 @@ func (f *sshToolsFixture) session(channel ssh.Channel, requests <-chan *ssh.Requ
 			var value struct{ Command string }
 			_ = ssh.Unmarshal(request.Payload, &value)
 			_ = request.Reply(true, nil)
+			if f.execCommand != nil && f.execCommand(channel, value.Command) {
+				return
+			}
 			switch {
 			case value.Command == osc7ShellProbe && f.loginShell != "":
 				go func() { _, _ = io.WriteString(channel, "/bin/"+f.loginShell+"\x00/\x00"); sshTestExit(channel, 0) }()

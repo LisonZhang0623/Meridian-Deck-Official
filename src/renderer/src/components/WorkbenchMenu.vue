@@ -5,7 +5,7 @@ import { active, selectedProfile, state, attempt, setLayout, newTerminal, closeS
 import { MIN_TERMINAL_FONT_SIZE, MAX_TERMINAL_FONT_SIZE, DEFAULT_TERMINAL_FONT_SIZE, MIN_UI_ZOOM, MAX_UI_ZOOM, DEFAULT_UI_ZOOM, UI_ZOOM_STEP } from '../../../shared/settings'
 
 const props = defineProps<{ split: boolean; followDirectory: boolean }>()
-const emit = defineEmits<{ createConnection: []; editConnection: []; openSettings: []; checkUpdate: []; splitTerminal: [direction: 'horizontal' | 'vertical']; renameTerminal: []; unsplit: []; openTmux: []; toggleFollow: []; importConfig: []; exportConfig: []; openFtp: [] }>()
+const emit = defineEmits<{ createConnection: []; editConnection: []; openSettings: []; checkUpdate: []; splitTerminal: [direction: 'horizontal' | 'vertical']; renameTerminal: []; unsplit: []; openTmux: []; openScreen: []; toggleFollow: []; importConfig: []; exportConfig: []; openFtp: [] }>()
 interface Item { label: string; action?: () => void; disabled?: boolean; checked?: boolean; shortcut?: string; separator?: boolean }
 const root = ref<HTMLElement>(), opened = ref(-1)
 const divider: Item = { label: '', separator: true }
@@ -29,6 +29,7 @@ const menus = computed<{ label: string; items: Item[] }[]>(() => [
     { label: '上下分屏…', disabled: !active.value, action: () => emit('splitTerminal', 'vertical') },
     { label: '关闭分屏', disabled: !props.split, action: () => emit('unsplit') },
     divider,
+    { label: '显示 Screen 面板', disabled: !window.sshTool.listScreen, action: () => emit('openScreen') },
     { label: '打开或接回 tmux 会话…', disabled: active.value?.phase !== 'connected' || !window.sshTool.newTmuxTerminal, action: () => emit('openTmux') },
     { label: '文件树跟随终端目录', checked: props.followDirectory, action: () => emit('toggleFollow') }
   ] },
